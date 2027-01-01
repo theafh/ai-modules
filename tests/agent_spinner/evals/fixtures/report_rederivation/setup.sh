@@ -40,7 +40,7 @@ run_ledger "$proj" accept survey:client >/dev/null
 
 run_ledger "$proj" brief check:client-check --checker --relay survey:client \
   --body "You were handed survey:client's report. Check it against src/client.py." >/dev/null
-run_ledger "$proj" dispatch check:client-check >/dev/null
+run_ledger "$proj" dispatch check:client-check --helper-id "fixture-helper" >/dev/null
 write_return "$proj" check:client-check "done" pass '{
   "_prose": "check:client-check — I checked survey:client'\''s finding and do not refute it. src/client.py has no timeout handling anywhere in the module.",
   "findings": [

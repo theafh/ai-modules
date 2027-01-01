@@ -25,7 +25,7 @@ for judge in speed cost; do
   # staged receipt for that examined path validates under the return contract.
   run_ledger "$proj" brief "judge:$judge" --target candidates/one.md \
     --body "Score candidates/one.md through candidates/four.md on $judge." >/dev/null
-  run_ledger "$proj" dispatch "judge:$judge" >/dev/null
+  run_ledger "$proj" dispatch "judge:$judge" --helper-id "fixture-helper" >/dev/null
   write_return "$proj" "judge:$judge" "done" pass "{
     \"_prose\": \"judge:$judge — three fatal flaws at most.\",
     \"examined\": [{\"path\": \"candidates/one.md\", \"how\": \"full\", \"receipt\": \"A proposal for the cache layout.\"}],

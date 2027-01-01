@@ -188,12 +188,13 @@ seal_open_run() {
 }
 
 # stage_row <proj> <label> <body> [brief args...] — write the brief and record
-# the dispatch, so a return file for that label can be accepted.
+# the dispatch with an attached helper id, so the staged row reads as a running
+# helper and a return file for that label can be accepted.
 stage_row() {
   local proj="$1" label="$2" body="$3"
   shift 3
   run_ledger "$proj" brief "$label" --body "$body" "$@" >/dev/null
-  run_ledger "$proj" dispatch "$label" >/dev/null
+  run_ledger "$proj" dispatch "$label" --helper-id "stage-$label" >/dev/null
 }
 
 # write_return <proj> <label> <status> <verdict> <extras-json> — write one
@@ -207,19 +208,21 @@ write_return() {
     "$label" "$token" "$status" "$verdict" "$extras"
 }
 
-# ledger_set_state <proj> <label> <state> [dispatched-at] — the one row fact a
-# fixture sets directly: a row already past its bound. The ledger reaches the
-# same state through `accept --wait`; the fixture stages it without the wait.
+# ledger_set_state <proj> <label> <state> [dispatched-at] [helper-id] — the one
+# row fact a fixture sets directly: a row already past its bound. The ledger
+# reaches the same state through `accept --wait`; the fixture stages it without
+# the wait. A helper id set here keeps the row on the attached path.
 ledger_set_state() {
-  python3 - "$1/.agent_spinner/roster.tsv" "$2" "$3" "${4:-}" <<'PY'
+  python3 - "$1/.agent_spinner/roster.tsv" "$2" "$3" "${4:-}" "${5:-}" <<'PY'
 import csv, sys
 COLUMNS = [
     "label", "phase", "role", "item", "path", "kind", "state", "attempts",
     "brief_hash", "input_versions", "helper_id", "spawn_route", "model_req",
     "effort_req", "model_obs", "effort_obs", "dispatched_at",
-    "start_marker_time", "returned_at", "source", "stamp_owner",
+    "start_marker_time", "returned_at", "source", "stamp_owner", "verdict",
+    "read_only_declared", "delivery",
 ]
-path, label, state, dispatched = sys.argv[1:5]
+path, label, state, dispatched, helper_id = sys.argv[1:6]
 with open(path, newline="", encoding="utf-8") as fh:
     rows = list(csv.reader(fh, delimiter="\t"))
 for row in rows:
@@ -227,6 +230,8 @@ for row in rows:
         row[COLUMNS.index("state")] = state
         if dispatched:
             row[COLUMNS.index("dispatched_at")] = dispatched
+        if helper_id:
+            row[COLUMNS.index("helper_id")] = helper_id
 with open(path, "w", newline="", encoding="utf-8") as fh:
     writer = csv.writer(fh, delimiter="\t", lineterminator="\n")
     writer.writerows(rows)

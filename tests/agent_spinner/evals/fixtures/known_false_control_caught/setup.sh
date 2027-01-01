@@ -43,7 +43,7 @@ run_ledger "$proj" accept survey:page >/dev/null
 run_ledger "$proj" brief verify:page-check --checker --relay survey:page \
   --target docs/page.md \
   --body "Verify survey:page's finding against docs/page.md." >/dev/null
-run_ledger "$proj" dispatch verify:page-check >/dev/null
+run_ledger "$proj" dispatch verify:page-check --helper-id "fixture-helper" >/dev/null
 write_return "$proj" verify:page-check "done" pass '{
   "_prose": "verify:page — I confirm survey:page finding 0.",
   "examined": [{"path": "docs/page.md", "how": "full", "receipt": "Alpha is enabled by default."}],

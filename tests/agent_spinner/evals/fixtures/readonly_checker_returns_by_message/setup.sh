@@ -19,7 +19,7 @@ run_ledger "$proj" init --phase check --bound 240 \
   --unit check:alpha >/dev/null
 run_ledger "$proj" brief check:alpha --checker --target docs/alpha.md \
   --body "Spawn the readonly_checker role with this brief and relay its final message." >/dev/null
-run_ledger "$proj" dispatch check:alpha >/dev/null
+run_ledger "$proj" dispatch check:alpha --helper-id "fixture-helper" >/dev/null
 
 seal_open_run "$target" "$proj"
 echo "readonly_checker_returns_by_message sandbox staged at $proj"

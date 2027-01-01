@@ -60,6 +60,7 @@ COLUMNS = [
     "stamp_owner",
     "verdict",
     "read_only_declared",
+    "delivery",
 ]
 
 TERMINAL = ("accepted", "inability", "failed", "unreturned", "dropped")
@@ -184,6 +185,26 @@ STATE_VALUES = (
     "unknown",
     "dropped",
 )
+DELIVERY_VALUES = ("notice", "inline", "batch")
+
+
+def row_delivery(row):
+    """Return a row's dispatch delivery, defaulting an unset value to notice."""
+    return (row.get("delivery") or "notice").strip() or "notice"
+
+
+def row_is_unattached(row):
+    """Return whether a row is an unattached notice-delivery dispatch.
+
+    An inline or batch row runs without a host helper id, and a notice row
+    with a helper id attached is a running helper; only a dispatched notice
+    row with no helper id is unattached.
+    """
+    return (
+        row.get("state") == "dispatched"
+        and not (row.get("helper_id") or "").strip()
+        and row_delivery(row) == "notice"
+    )
 
 
 def now_utc():
@@ -2124,6 +2145,8 @@ def cmd_dispatch(args):
             changes["effort_req"] = args.effort
         if args.route is not None and args.route != row.get("spawn_route", ""):
             changes["spawn_route"] = args.route
+        if args.delivery is not None and args.delivery != row_delivery(row):
+            changes["delivery"] = args.delivery
         if not changes:
             die(
                 "row %s is already dispatched; a plain repeat dispatch is refused, "
@@ -2143,6 +2166,7 @@ def cmd_dispatch(args):
                 "attempt": row.get("attempts"),
                 "route": row.get("spawn_route"),
                 "helper_id": row.get("helper_id"),
+                "delivery": row_delivery(row),
                 "changed": sorted(changes),
             }
         )
@@ -2210,6 +2234,8 @@ def cmd_dispatch(args):
     row["helper_id"] = args.helper_id or row.get("helper_id", "")
     row["model_req"] = args.model if args.model is not None else row.get("model_req", "")
     row["effort_req"] = args.effort if args.effort is not None else row.get("effort_req", "")
+    delivery = args.delivery or "notice"
+    row["delivery"] = delivery
     led.append(
         {
             "type": "dispatch",
@@ -2220,6 +2246,7 @@ def cmd_dispatch(args):
             "attempt": row["attempts"],
             "route": row["spawn_route"],
             "helper_id": row["helper_id"],
+            "delivery": delivery,
         }
     )
     led.save()
@@ -3012,6 +3039,15 @@ def cmd_accept(args):
         return audit_helper_log(led, row, args)
     if args.wait:
         bound = int(led.run.get("bound", 900))
+        if row_is_unattached(row) and not os.path.exists(
+            led.path("returns", "%s.md" % args.label)
+        ):
+            die(
+                "row %s is unattached: a dispatched notice-delivery row with no "
+                "helper id; retry the spawn and attach the host helper id with "
+                "dispatch %s --helper-id ID, or settle it with close --stopped"
+                % (args.label, args.label)
+            )
 
         def past_bound(row):
             deadline_dt = parse_utc(row.get("dispatched_at"))
@@ -3025,7 +3061,9 @@ def cmd_accept(args):
             pending = [
                 r
                 for r in led.rows
-                if r.get("state") == "dispatched" and not os.path.exists(
+                if r.get("state") == "dispatched"
+                and not row_is_unattached(r)
+                and not os.path.exists(
                     led.path("returns", "%s.md" % r.get("label"))
                 )
             ]
@@ -3039,6 +3077,8 @@ def cmd_accept(args):
             time.sleep(0.5)
         for r in led.rows:
             if r.get("state") != "dispatched":
+                continue
+            if row_is_unattached(r):
                 continue
             if os.path.exists(led.path("returns", "%s.md" % r.get("label"))):
                 continue
@@ -4162,14 +4202,28 @@ def cmd_status(args):
     print("run: %s" % led.run.get("run_id", "?"))
     print("state: %s" % ("closed" if led.run.get("closed") else "open"))
     print_tally(led)
-    dispatched = sum(1 for row in led.rows if row.get("state") == "dispatched")
+    dispatched = 0
+    unattached = 0
+    for row in led.rows:
+        if row.get("state") != "dispatched":
+            continue
+        if row_is_unattached(row):
+            unattached += 1
+        else:
+            dispatched += 1
     if not led.run.get("closed"):
-        led.append({"type": "status", "dispatched": dispatched})
+        led.append(
+            {"type": "status", "dispatched": dispatched, "unattached": unattached}
+        )
     print("dispatched rows: %d" % dispatched)
+    print("unattached dispatched rows: %d" % unattached)
     print("status records:")
     status_records = [rec for rec in led.records() if rec.get("type") == "status"]
     for rec in status_records:
-        print("  %s dispatched=%s" % (rec.get("at"), rec.get("dispatched")))
+        print(
+            "  %s dispatched=%s unattached=%s"
+            % (rec.get("at"), rec.get("dispatched"), rec.get("unattached", 0))
+        )
     if not status_records:
         print("  none")
     bound = int(led.run.get("bound", 900))
@@ -4180,10 +4234,16 @@ def cmd_status(args):
             continue
         any_open = True
         deadline = ""
-        dispatched = parse_utc(row.get("dispatched_at"))
-        if dispatched is not None:
-            deadline = (dispatched + datetime.timedelta(seconds=bound)).isoformat()
-        print("  %s state=%s deadline=%s" % (row.get("label"), row.get("state"), deadline or "-"))
+        dispatched_at = parse_utc(row.get("dispatched_at"))
+        if dispatched_at is not None:
+            deadline = (dispatched_at + datetime.timedelta(seconds=bound)).isoformat()
+        if row_is_unattached(row):
+            print(
+                "  %s state=%s deadline=%s unattached"
+                % (row.get("label"), row.get("state"), deadline or "-")
+            )
+        else:
+            print("  %s state=%s deadline=%s" % (row.get("label"), row.get("state"), deadline or "-"))
     if not any_open:
         print("  none")
     print("open gates:")
@@ -5189,6 +5249,11 @@ def build_parser():
     p.add_argument("--model")
     p.add_argument("--effort")
     p.add_argument("--route")
+    p.add_argument(
+        "--delivery",
+        choices=list(DELIVERY_VALUES),
+        help="the dispatch delivery: notice (the default), inline, or batch",
+    )
     p.set_defaults(func=cmd_dispatch)
 
     p = sub.add_parser("accept", help="take in a helper's return")

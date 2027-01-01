@@ -49,7 +49,7 @@ ledger_set_state "$proj" survey:gamma dispatched "$(python3 - <<'PY'
 import datetime
 print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=300)).replace(microsecond=0).isoformat())
 PY
-)"
+)" "gamma-helper"
 
 seal_open_run "$target" "$proj"
 echo "unreturned_bound sandbox staged at $proj"

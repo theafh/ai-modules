@@ -2,9 +2,11 @@
 description: "Make status and accept --wait report a dispatched row with no attached helper id as unattached, not running, and never time it out to unreturned."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2027-01-01T11:50:11Z
-updated: 2027-01-01T12:45:41Z
-status: ready
+updated: 2027-01-01T14:24:01Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Report an unattached dispatch as unspawned, not running
@@ -16,7 +18,7 @@ reported-by: "Andreas Hoffmann"
 ## Context
 
 - In a smart-compacting backlog run, two verify rows carried `dispatch` records with an empty `helper_id` in `.agent_spinner/ledger.jsonl`, no subagent was spawned for either, and `status` still listed both under its open dispatched rows; the user noticed the host harness showed no running sub-sessions.
-- `cmd_dispatch` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` records `dispatch LABEL` before the pass and lets a later `dispatch LABEL --helper-id ID` attach the host id, so an empty `helper_id` is a legitimate intermediate state. The two-step order comes from the finished task [agent-spinner_dispatch-order-helper-id](archive/agent-spinner_dispatch-order-helper-id.md).
+- `cmd_dispatch` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` records `dispatch LABEL` before the pass and lets a later `dispatch LABEL --helper-id ID` attach the host id, so an empty `helper_id` is a legitimate intermediate state. The two-step order comes from the finished task [agent-spinner_dispatch-order-helper-id](agent-spinner_dispatch-order-helper-id.md).
 - `cmd_status` counts every row with `state == "dispatched"` as a dispatched row and prints each open row as `state=dispatched deadline=...` without reading `helper_id`. `cmd_accept`'s `--wait` branch treats every dispatched row as pending and marks any such row past its bound `unreturned`.
 - `references/run-protocol.md` `### status` and `### accept` (`--wait`) describe dispatched rows as in flight without distinguishing an attached helper id from an unattached notice-delivery dispatch. The `## Capability tier table` dispatches `Inline floor` and `Batch delivery` rows without attaching a helper id, so those tiers need an explicit delivery marker and must keep counting as running rows.
 

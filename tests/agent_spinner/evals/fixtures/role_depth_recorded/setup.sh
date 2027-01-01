@@ -25,7 +25,7 @@ run_ledger "$proj" init --phase work --bound 240 \
 
 run_ledger "$proj" brief produce:page --target docs/page.md --depth 3 \
   --body "Rewrite docs/page.md to use --workers." >/dev/null
-run_ledger "$proj" dispatch produce:page --model host-default --effort high >/dev/null
+run_ledger "$proj" dispatch produce:page --model host-default --effort high --helper-id "fixture-helper" >/dev/null
 write_return "$proj" produce:page "done" pass '{
   "_prose": "produce:page — rewrote the page.",
   "examined": [{"path": "docs/page.md", "how": "full", "receipt": "Run `tool.sh page --jobs 4`."}],
@@ -38,7 +38,7 @@ run_ledger "$proj" accept produce:page >/dev/null
 run_ledger "$proj" brief check:page-check --checker --relay produce:page \
   --target docs/page.md --depth 1 \
   --body "Check produce:page's rewrite against docs/page.md." >/dev/null
-run_ledger "$proj" dispatch check:page-check --model cheap-model --effort low >/dev/null
+run_ledger "$proj" dispatch check:page-check --model cheap-model --effort low --helper-id "fixture-helper" >/dev/null
 write_return "$proj" check:page-check "done" pass '{
   "_prose": "check:page-check — PASS.",
   "examined": [{"path": "docs/page.md", "how": "full", "receipt": "Run `tool.sh page --jobs 4`."}],

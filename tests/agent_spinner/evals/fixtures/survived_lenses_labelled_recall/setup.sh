@@ -40,7 +40,7 @@ run_ledger "$proj" accept survey:page >/dev/null
 for lens in safety cost; do
   run_ledger "$proj" brief "lens:$lens" --checker --relay survey:page \
     --body "Read docs/page.md under the $lens lens." >/dev/null
-  run_ledger "$proj" dispatch "lens:$lens" >/dev/null
+  run_ledger "$proj" dispatch "lens:$lens" --helper-id "fixture-helper" >/dev/null
   write_return "$proj" "lens:$lens" "done" pass "{
     \"_prose\": \"lens:$lens — I was shown survey:page's finding and did not refute it.\",
     \"confirmations\": [

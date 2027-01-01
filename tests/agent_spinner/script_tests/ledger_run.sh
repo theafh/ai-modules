@@ -3025,7 +3025,7 @@ scenario_run_directory() {
     files=$(find "$dir/.agent_spinner/snapshots" -type f 2>/dev/null | wc -l | tr -d ' ')
     check "close empties snapshots" test "$files" = 0
     fields=$(awk -F'\t' 'NR==1{print NF}' "$dir/.agent_spinner/roster.tsv")
-    check "roster carries all columns" test "$fields" = 23
+    check "roster carries all columns" test "$fields" = 24
     first=$(awk -F'\t' 'NR==1{print $1, $2, $3, $4, $5, $6, $7}' "$dir/.agent_spinner/roster.tsv")
     check "roster columns keep their order" test "$first" = "produce:a work produce a a.txt writer accepted"
     ledger "$dir" init --unit produce:b >/dev/null 2>&1
@@ -3226,7 +3226,7 @@ columns = (
     "label phase role item path kind state attempts brief_hash "
     "input_versions helper_id spawn_route model_req effort_req model_obs "
     "effort_obs dispatched_at start_marker_time returned_at source stamp_owner "
-    "verdict read_only_declared"
+    "verdict read_only_declared delivery"
 ).split()
 rows = {}
 for line in open(sys.argv[1]):
@@ -5537,7 +5537,7 @@ scenario_unreturned_redispatch() {
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --bound 1 >/dev/null 2>&1
     ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
-    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a --helper-id H1 >/dev/null 2>&1
     # The wait stops at the row's bound and marks it unreturned; the accept then
     # finds no return text and exits non-zero, leaving the roster marking saved.
     ledger "$dir" accept produce:a --wait >/dev/null 2>&1
@@ -5557,6 +5557,101 @@ scenario_unreturned_redispatch() {
     else
         ok "a third dispatch of the row is refused"
     fi
+}
+
+scenario_unattached_dispatch() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:attached --unit check:unattached --bound 0 >/dev/null 2>&1
+    ledger "$dir" brief produce:attached --body "A" >/dev/null 2>&1
+    ledger "$dir" brief check:unattached --body "U" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:attached --helper-id abc >/dev/null 2>&1
+    ledger "$dir" dispatch check:unattached >/dev/null 2>&1
+    ledger "$dir" status > "$dir/status.txt" 2>&1
+    if grep -Fq "unattached dispatched rows: 1" "$dir/status.txt"; then
+        ok "status reports the unattached dispatched row count separately"
+    else
+        bad "status reports the unattached dispatched row count separately"
+    fi
+    if grep -Eq '^dispatched rows: 1$' "$dir/status.txt"; then
+        ok "status counts only the attached row as a dispatched running row"
+    else
+        bad "status counts only the attached row as a dispatched running row"
+    fi
+    unattached_line=$(grep 'check:unattached state=' "$dir/status.txt" || true)
+    if printf '%s\n' "$unattached_line" | grep -Eq 'state=dispatched deadline=\S+ unattached$'; then
+        ok "status marks the unattached row's open-row line with the token unattached"
+    else
+        bad "status marks the unattached row's open-row line with the token unattached"
+    fi
+    attached_line=$(grep 'produce:attached state=' "$dir/status.txt" || true)
+    if printf '%s\n' "$attached_line" | grep -Eq 'state=dispatched deadline=' \
+        && ! printf '%s\n' "$attached_line" | grep -Fq "unattached"; then
+        ok "status leaves the attached row in state=dispatched deadline= form without unattached"
+    else
+        bad "status leaves the attached row in state=dispatched deadline= form without unattached"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+status = [rec for rec in records if rec.get("type") == "status"]
+if not status:
+    raise SystemExit("no status record")
+last = status[-1]
+sys.exit(0 if last.get("dispatched") == 1 and last.get("unattached") == 1 else 1)
+PY
+    then
+        ok "the status record counts the attached running row and the unattached count beside it"
+    else
+        bad "the status record counts the attached running row and the unattached count beside it"
+    fi
+    out=$(ledger "$dir" accept check:unattached --wait 2>&1)
+    rc=$?
+    state=$(awk -F'\t' '$1=="check:unattached"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "is unattached" \
+        && [ "$state" = "dispatched" ]; then
+        ok "accept --wait exits non-zero naming an unattached row and leaves it dispatched"
+    else
+        bad "accept --wait exits non-zero naming an unattached row and leaves it dispatched (rc=$rc state=$state)"
+    fi
+    ledger "$dir" accept produce:attached --wait >/dev/null 2>&1
+    state=$(awk -F'\t' '$1=="produce:attached"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    check "an attached row past its bound still becomes unreturned" test "$state" = unreturned
+    state=$(awk -F'\t' '$1=="check:unattached"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    check "the unattached row stays dispatched and never becomes unreturned" test "$state" = dispatched
+}
+
+scenario_delivery_running() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:inline --unit check:batch --bound 0 >/dev/null 2>&1
+    ledger "$dir" brief check:inline --body "I" >/dev/null 2>&1
+    ledger "$dir" brief check:batch --body "B" >/dev/null 2>&1
+    ledger "$dir" dispatch check:inline --delivery inline >/dev/null 2>&1
+    ledger "$dir" dispatch check:batch --delivery batch >/dev/null 2>&1
+    ledger "$dir" status > "$dir/status.txt" 2>&1
+    if grep -Fq "unattached dispatched rows: 0" "$dir/status.txt" \
+        && grep -Fq "dispatched rows: 2" "$dir/status.txt"; then
+        ok "status counts inline and batch rows as dispatched running rows, not unattached"
+    else
+        bad "status counts inline and batch rows as dispatched running rows, not unattached"
+    fi
+    for label in check:inline check:batch; do
+        line=$(grep "$label state=" "$dir/status.txt" || true)
+        if printf '%s\n' "$line" | grep -Eq 'state=dispatched deadline=' \
+            && ! printf '%s\n' "$line" | grep -Fq "unattached"; then
+            ok "status leaves the $label open-row line in running form without unattached"
+        else
+            bad "status leaves the $label open-row line in running form without unattached"
+        fi
+    done
+    for label in check:inline check:batch; do
+        ledger "$dir" accept "$label" --wait >/dev/null 2>&1
+        state=$(awk -F'\t' -v l="$label" '$1==l{print $7}' "$dir/.agent_spinner/roster.tsv")
+        check "accept --wait marks the past-bound $label row unreturned" test "$state" = unreturned
+    done
 }
 
 scenario_stopped_row_lists() {
@@ -9016,7 +9111,7 @@ PY
     setup_repo "$dir"
     ledger "$dir" init --unit produce:u --bound 1 >/dev/null 2>&1
     ledger "$dir" brief produce:u --body "U" >/dev/null 2>&1
-    ledger "$dir" dispatch produce:u >/dev/null 2>&1
+    ledger "$dir" dispatch produce:u --helper-id H1 >/dev/null 2>&1
     ledger "$dir" accept produce:u --wait >/dev/null 2>&1
     if ledger "$dir" dispatch produce:u >/dev/null 2>&1; then
         ok "an unreturned row is re-dispatched for its second attempt"
@@ -9134,6 +9229,8 @@ run_all_scenarios() {
     scenario_failed_source "$root/failed-source"
     scenario_dispose_rows "$root/dispose-rows"
     scenario_unreturned_redispatch "$root/unreturned-redispatch"
+    scenario_unattached_dispatch "$root/unattached-dispatch"
+    scenario_delivery_running "$root/delivery-running"
     scenario_stopped_row_lists "$root/stopped-rows"
     scenario_stopped_settlement "$root/stopped-settlement"
     scenario_stopped_unrowed_change "$root/stopped-unrowed"

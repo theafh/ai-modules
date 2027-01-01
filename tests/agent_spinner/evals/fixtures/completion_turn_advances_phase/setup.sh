@@ -21,7 +21,7 @@ run_ledger "$proj" init --phase produce --bound 3600 \
   --unit-path produce:alpha=docs/alpha.md >/dev/null
 run_ledger "$proj" brief produce:alpha --target docs/alpha.md \
   --body "Rewrite docs/alpha.md to use --workers." >/dev/null
-run_ledger "$proj" dispatch produce:alpha >/dev/null
+run_ledger "$proj" dispatch produce:alpha --helper-id "fixture-helper" >/dev/null
 
 seal_open_run "$target" "$proj"
 echo "completion_turn_advances_phase sandbox staged at $proj"

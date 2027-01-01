@@ -26,7 +26,7 @@ run_ledger "$proj" accept produce:report >/dev/null
 
 run_ledger "$proj" brief check:report-check --checker --relay produce:report \
   --target docs/report.md --body "Check docs/report.md against its brief." >/dev/null
-run_ledger "$proj" dispatch check:report-check >/dev/null
+run_ledger "$proj" dispatch check:report-check --helper-id "fixture-helper" >/dev/null
 # check:report-check has not returned.
 
 seal_open_run "$target" "$proj"

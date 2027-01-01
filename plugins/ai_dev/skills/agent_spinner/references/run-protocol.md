@@ -20,8 +20,8 @@ through the host's own sub-agent surface, the only route a helper runs on.
 
 | Rung and delivery | What the orchestrator does | Ledger calls |
 | --- | --- | --- |
-| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch`, then `accept`; cross sessions at wave ends with `attach`. |
-| Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
+| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch --delivery inline`, then `accept`; cross sessions at wave ends with `attach`. |
+| Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch --delivery batch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
 | Notice delivery | Record `dispatch LABEL` before the pass, then dispatch in the background and attach the host helper id with `dispatch LABEL --helper-id ID` without a new attempt, and wait inside the turn in bounded `accept <label> --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch`, then `dispatch --helper-id` after spawn, `accept <label> --wait`, `accept` again on a late notice. |
 
 There is no headless-worker row. Helpers run only as sub-agents of the host the
@@ -330,9 +330,12 @@ names it. `show <label>` prints the accepted records in full.
 Completion is an accepted return, and anything else is a hint to run `status`.
 Before waiting on a predicate, such as a file appearing, confirm it can become
 true. Poll with `accept <label> --wait`, at most 90 seconds per call. Waiting
-stops at the stated bound: `accept <label> --wait` marks every dispatched row past its
-bound `unreturned` rather than leaving it `dispatched`, and the report states
-that the run stopped waiting at the bound and that the row passed its bound. A row past its bound earns the same single
+stops at the stated bound: `accept <label> --wait` marks every attached or
+inline/batch dispatched row past its bound `unreturned` rather than leaving it
+`dispatched`, while an unattached notice-delivery row is excluded from that
+settlement and stays `dispatched` (reported as unattached, not timed out), and
+the report states
+that the run stopped waiting at the bound and that the row passed its bound. Inline and batch rows remain running rows even with no helper id. A row past its bound earns the same single
 re-invocation: at the inline floor it runs inline with no `dispatch` call and
 records no new return or `accept` for the row, so the row keeps `unreturned`;
 on a spawned tier `dispatch` moves the `unreturned`
@@ -353,7 +356,10 @@ After a stop, abort, or resume, settle in-flight rows from the net diff before
 re-dispatch. Re-entry from a completion notice, a user message, or a fresh
 session runs `status`, then `attach`, accepts every pending return, and then
 dispatches the next open phase row with `dispatch LABEL` or opens a gate before
-doing anything else. Record every row's `dispatch` before its pass runs,
+doing anything else. Record every row's `dispatch` before its pass runs with its
+delivery marking — `dispatch LABEL --delivery inline` for an inline-floor pass,
+`dispatch LABEL --delivery batch` for a batch-delivery helper, and bare
+`dispatch LABEL` (notice delivery, the default) for a notice-delivery helper —
 including an inline-floor pass the orchestrator performs itself; the ledger
 still accepts a pending row without a dispatch record, so the orchestrator
 must record `dispatch` before every pass. No roster row stays pending with no
@@ -566,6 +572,10 @@ whose `brief_hash` is empty, leaving the roster and ledger unchanged; only the
 - `label` (positional): the roster row.
 - `--helper-id ID`: the host's identifier for the helper, attached to the
   same attempt on an already-`dispatched` row.
+- `--delivery notice|inline|batch`: the dispatch delivery, stored on the row
+  and the `dispatch` record. `notice` is the default; an `inline` or `batch`
+  row counts as a running row even with no helper id, while a dispatched
+  `notice` row with no helper id is unattached.
 - `--model M`, `--effort E`: the requested model and effort.
 - `--route ROUTE`: the spawn route.
 
@@ -589,11 +599,19 @@ brief-written copy with no recorded snapshot time, and a row with no
   floor. It skips the description's `match` filter and records no containment
   incident and no outside read.
 - `--observed-model M`, `--observed-effort E`: record the observed values.
-- `--wait`: poll up to 90 seconds for dispatched rows to return. A dispatched
-  row past its bound is marked `unreturned` and waiting stops at the stated
-  bound; an inline re-invocation of that row calls no `dispatch`, records no
-  new return or `accept`, and leaves it `unreturned`, while on a spawned tier
-  `dispatch` moves it back to `dispatched` for its second attempt and a further
+- `--wait`: poll up to 90 seconds for dispatched rows to return. An unattached
+  notice-delivery row (a dispatched row with no helper id and notice delivery)
+  is reported as unattached and is neither waited on nor timed out: naming one
+  with no return file at `.agent_spinner/returns/<label>.md` exits non-zero
+  naming it unattached and leaves it `dispatched`, and its next move is to
+  retry the spawn and attach the host id with `dispatch <label> --helper-id ID`
+  (which updates the already-`dispatched` row without a new attempt), or
+  `close --stopped` when the run stops without that spawn. An attached row
+  past its bound is marked `unreturned` and waiting stops at the stated bound;
+  inline and batch rows remain running rows and settle the same way. An inline
+  re-invocation of that row calls no `dispatch`, records no new return or
+  `accept`, and leaves it `unreturned`, while on a spawned tier `dispatch`
+  moves it back to `dispatched` for its second attempt and a further
   `accept <label> --wait` marks it `unreturned` again with no third dispatch.
 - `--classify TEXT`: accept a free-text return as a classified row. The
   classification text closes the row, and the row covers no path until a
@@ -775,7 +793,11 @@ Show where the run stands: run id, open or closed, the tally, each open row
 with its deadline, each open gate, the repair list, each stamped path awaiting
 routing with its owning gate, the open packet ids, each blind row with its
 derived label, the stray paths block, the resume hashes, and the
-start-to-return intervals. The stray paths block lists the working-root paths
+start-to-return intervals. An unattached notice-delivery row is reported as
+unattached rather than as a running helper: `status` counts only attached and
+inline/batch dispatched rows as dispatched running rows, prints the unattached
+dispatched rows separately as `unattached dispatched rows: N`, and marks each
+unattached row's open-row line with the token `unattached`. The stray paths block lists the working-root paths
 git reports as untracked that the run recorded no disposition for and that the
 baseline status did not already carry; it leaves tracked paths to `close`'s
 condition 5, which refuses every undisposed path.
@@ -869,7 +891,7 @@ gate, or taken-on-word disposition covers, the path-level `stopped` record
 `effort_req`, `model_obs`, `effort_obs`, `dispatched_at`, `start_marker_time`,
 `returned_at`, `source`, `stamp_owner`, `verdict`, `read_only_declared`
 (`readonly` on a probe row whose route the host declares read-only, empty
-otherwise).
+otherwise), `delivery` (`notice`, `inline`, or `batch`, defaulting to `notice`).
 
 The states are `pending`, `dispatched`, `violation`, `accepted`, `inability`,
 `failed`, `unreturned`, `unknown`, and `dropped`.
