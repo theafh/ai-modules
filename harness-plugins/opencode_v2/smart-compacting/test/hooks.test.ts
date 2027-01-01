@@ -602,10 +602,16 @@ describe("fallback and compaction", () => {
       force?: boolean
       lastRejectionAt?: number
       lastRequestAt?: number
+      lastDecision?: string
+      lastDecisionAt?: number
+      substitutions?: number
     }
     expect(state.force).toBe(true)
     expect(state.lastRejectionAt).toBe(now)
     expect(state.lastRequestAt).toBe(now)
+    expect(state.lastDecision).toBe("skipped-below-trigger")
+    expect(state.lastDecisionAt).toBe(now)
+    expect(state.substitutions).toBe(0)
     await context.cleanup()
   })
 

@@ -78,7 +78,11 @@ copy receives no `ctx.options` and reads the dedicated JSON file at
 `~/.config/opencode/smart-compacting.json`, or the path in
 `OPENCODE_SMART_COMPACTING_CONFIG` when set. The config file overrides the
 defaults when `ctx.options` is absent; `ctx.options` overrides the file when
-present. `pinEntries` merges over the default guardrail set.
+present. `pinEntries` merges over the default guardrail set. The `log` option
+(off by default; `{"log": true}` enables per-event logging) gates the
+`[smart-compacting]` informational lines, each prefixed with an ISO-8601
+timestamp and appended to `~/.local/share/opencode/log/smart-compacting.log`,
+or the path in `OPENCODE_SMART_COMPACTING_LOG` when set.
 
 ## Cold-trigger rule
 
@@ -171,7 +175,9 @@ resume, not for short or interactive sessions.
 
 ## Operator preconditions
 
-The plugin changes nothing outside its own package. The operator keeps
+The plugin changes nothing outside its own package apart from appending its
+`[smart-compacting]` log lines to `~/.local/share/opencode/log/smart-compacting.log`.
+The operator keeps
 OpenCode's `compaction.auto` at `true` and leaves its threshold unreachable, so
 native background preparation and threshold compaction do not fire before a
 350k cold rejection; native overflow recovery stays as the safety net for a

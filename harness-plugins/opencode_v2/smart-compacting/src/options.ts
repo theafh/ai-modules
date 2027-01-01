@@ -62,6 +62,13 @@ export function configFilePath(): string {
   return join(homedir(), ".config", "opencode", "smart-compacting.json")
 }
 
+/** The retained log file path for the plugin's informational lines. */
+export function logFilePath(): string {
+  const explicit = process.env.OPENCODE_SMART_COMPACTING_LOG
+  if (explicit) return explicit.startsWith("~") ? join(homedir(), explicit.slice(1)) : explicit
+  return join(homedir(), ".local", "share", "opencode", "log", "smart-compacting.log")
+}
+
 /** Loads the plugin configuration file when it exists. */
 export function loadConfigFile(
   filePath = configFilePath(),

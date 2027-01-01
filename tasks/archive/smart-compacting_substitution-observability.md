@@ -2,9 +2,11 @@
 description: "Make smart-compacting substitutions observable: enable the plugin log in the deployed config and persist substitution counters in request state."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T16:12:49Z
-status: ready
+updated: 2027-01-01T16:24:54Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make smart-compacting substitutions observable
@@ -17,8 +19,8 @@ Make the plugin's substitution decisions observable so a later analysis can answ
 
 - The plugin calls `info()` in `src/index.ts` at these sites, gated on `options.log` (`if (options.log) console.log("[smart-compacting]", ...args)`): `summary reused`, `skipping unchanged failed summary preparation`, `summary prepared`, `substituted compacted request`, and `recorded rejected request; forcing next substitution`. It emits no line for the skip decisions (`skipped-warm`, `skipped-no-summary`, `skipped-below-trigger`) or when the `compaction` hook serves a summary, so those outcomes are observable only through the persisted `lastDecision` and `compactionHookServes` counters. No config file exists, so `options.log` is undefined and every line is dropped: the 2026-12-17..31 analysis could not tell whether a rejection followed a substitution or how many substitutions occurred.
 - The deployed copy reads options from `~/.config/opencode/smart-compacting.json` when `ctx.options` is absent (README "Where options are read"). A `{"log": true}` file activates per-event logging; the durable fix adds counters that do not depend on log retention.
-- This task also retains the log lines in `~/.local/share/opencode/log/smart-compacting.log`. That path follows OpenCode's data-dir convention: `~/.local/share/opencode` is OpenCode's data directory (`wiki/entities/sst-opencode.md`), `~/.local/share/opencode/log/` holds `opencode.log` on this machine, and the sibling `macro-loop` package keeps its registry at `~/.local/share/opencode/macro-loop/registry`. The archived deferred task [smart-compacting_post-instrumentation-remeasure.md](archive/smart-compacting_post-instrumentation-remeasure.md) records the 14-day re-measurement question and reads its counts from this retained file: ISO-dated `[smart-compacting]` lines, the `force` flag on the substitution line, a line per `compaction` hook serve, and the rejection limit class (`token-limit`, `byte-limit`, `unknown-size`).
-- The design history is in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md) (the cold-trigger rule and the fallback asymmetry) and [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md) (warm-only preparation).
+- This task also retains the log lines in `~/.local/share/opencode/log/smart-compacting.log`. That path follows OpenCode's data-dir convention: `~/.local/share/opencode` is OpenCode's data directory (`../../wiki/entities/sst-opencode.md`), `~/.local/share/opencode/log/` holds `opencode.log` on this machine, and the sibling `macro-loop` package keeps its registry at `~/.local/share/opencode/macro-loop/registry`. The archived deferred task [smart-compacting_post-instrumentation-remeasure.md](smart-compacting_post-instrumentation-remeasure.md) records the 14-day re-measurement question and reads its counts from this retained file: ISO-dated `[smart-compacting]` lines, the `force` flag on the substitution line, a line per `compaction` hook serve, and the rejection limit class (`token-limit`, `byte-limit`, `unknown-size`).
+- The design history is in [smart-compacting_plugin.md](smart-compacting_plugin.md) (the cold-trigger rule and the fallback asymmetry) and [smart-compacting_warm-summary-request.md](smart-compacting_warm-summary-request.md) (warm-only preparation).
 - The substitution condition is `const force = requestState.force === true` and the `else if (estimate >= options.triggerSize)` branch in `src/index.ts`.
 - The gateway's client-facing cold-rejection message has been generic (`prompt is too long`, 413 `context_length_exceeded`) since 2026-12-24 (commit 029012b); a live 1,400,000-byte new-session request through the gateway on 2027-01-01 answered that generic body, and the unit/count/limit detail goes to the gateway operator log. The 13 `unknown-size` rows in the 2026-12-17..31 window are the post-2026-12-24 rejections; the pre-2026-12-24 bodies carried `prompt is too long: N tokens > 350000 maximum` or `N bytes > 1260291 maximum`.
 
@@ -40,7 +42,7 @@ Make the plugin's substitution decisions observable so a later analysis can answ
    | false | true | false | true | false | `skipped-no-summary` |
    | false | true | false | false | any | `skipped-warm` |
 
-3. Ship this task after [smart-compacting_force-flag-clear.md](archive/smart-compacting_force-flag-clear.md) and [smart-compacting_request-state-lost-update.md](archive/smart-compacting_request-state-lost-update.md) (both `ready`): the `context` hook's counter increment rides on the merge write the lost-update task adds there, beside the conditional `force: false` the force-flag task puts there, rather than replacing that write, so a concurrent `http.response` write is not lost and the `force` clear stays conditional on `substitute`.
+3. Ship this task after [smart-compacting_force-flag-clear.md](smart-compacting_force-flag-clear.md) and [smart-compacting_request-state-lost-update.md](smart-compacting_request-state-lost-update.md) (both `ready`): the `context` hook's counter increment rides on the merge write the lost-update task adds there, beside the conditional `force: false` the force-flag task puts there, rather than replacing that write, so a concurrent `http.response` write is not lost and the `force` clear stays conditional on `substitute`.
 4. Add tests for the counter increments and the decision labels.
 5. The deployed plugin copy at `~/.config/opencode/plugins/smart-compacting/` is installed by `make deploy`, which the repo rules gate on the operator asking; leave the deploy and the live next-session log observation to the operator after this task ships.
 

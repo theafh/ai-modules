@@ -1,9 +1,9 @@
 import { Plugin } from "@opencode/plugin"
-import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { estimateRequestSize, hasInstructionKey } from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
-import { loadConfigFile, resolveOptions, type SmartCompactingOptions } from "./options.js"
+import { loadConfigFile, logFilePath, resolveOptions, type SmartCompactingOptions } from "./options.js"
 import {
   buildSummaryPrompts,
   combineSummary,
@@ -45,6 +45,7 @@ export {
   DEFAULT_PIN_ENTRIES,
   configFilePath,
   loadConfigFile,
+  logFilePath,
   resolveOptions,
   type SmartCompactingFileConfig,
   type SmartCompactingOptions,
@@ -88,6 +89,12 @@ export function requestStorageKey(sessionID: string): string {
   return `smart-compacting:request:${sessionID}`
 }
 
+export type RequestDecision =
+  | "substituted"
+  | "skipped-warm"
+  | "skipped-no-summary"
+  | "skipped-below-trigger"
+
 interface RequestState {
   lastRequestAt?: number
   model?: string
@@ -100,6 +107,16 @@ interface RequestState {
   substituted?: boolean
   /** Whether the previous request's last turn alone exceeded `keepSize`. */
   oversizedLastTurn?: boolean
+  /** Count of requests where `substitute` was true. */
+  substitutions?: number
+  /** Count of requests substituted through the force branch. */
+  forcedSubstitutions?: number
+  /** Outcome of the most recent `context` hook decision. */
+  lastDecision?: RequestDecision
+  /** Epoch milliseconds when `lastDecision` was recorded. */
+  lastDecisionAt?: number
+  /** Count of `compaction` hook calls that served the held summary. */
+  compactionHookServes?: number
 }
 
 interface CachedRequest {
@@ -163,8 +180,28 @@ export default Plugin.define({
     )
     const pinnedInstructionKeys = new Set(Object.keys(options.pinEntries))
     const clock = options.now ?? Date.now
+    const retainedLogPath = logFilePath()
+    const formatLogArg = (arg: unknown): string => {
+      if (typeof arg === "string") return arg
+      if (arg instanceof Error) return arg.message
+      try {
+        const json = JSON.stringify(arg)
+        if (json !== undefined) return json
+      } catch {}
+      return String(arg)
+    }
     const info = (...args: unknown[]) => {
-      if (options.log) console.log("[smart-compacting]", ...args)
+      if (!options.log) return
+      const line = `${new Date(clock()).toISOString()} [smart-compacting] ${args
+        .map(formatLogArg)
+        .join(" ")}`
+      console.log(line)
+      try {
+        mkdirSync(dirname(retainedLogPath), { recursive: true })
+        appendFileSync(retainedLogPath, `${line}\n`)
+      } catch (error) {
+        console.error("[smart-compacting] failed to append retained log", error)
+      }
     }
     const warn = (...args: unknown[]) => console.warn("[smart-compacting]", ...args)
     const logError = (...args: unknown[]) => console.error("[smart-compacting]", ...args)
@@ -533,13 +570,17 @@ export default Plugin.define({
       const valid = held ? isSummaryFresh(held, summaryCheck) : false
 
       const force = requestState.force === true
-      let substitute = false
+      let decision: RequestDecision
       if (force) {
-        substitute = valid
+        decision = valid ? "substituted" : "skipped-no-summary"
       } else if (estimate >= options.triggerSize) {
-        if (options.autoCompact) substitute = valid
-        else if (cold) substitute = valid
+        if (options.autoCompact) decision = valid ? "substituted" : "skipped-no-summary"
+        else if (cold) decision = valid ? "substituted" : "skipped-no-summary"
+        else decision = "skipped-warm"
+      } else {
+        decision = "skipped-below-trigger"
       }
+      let substitute = decision === "substituted"
 
       const boundary = computeKeepBoundary(originalMessages, {
         keepSize: options.keepSize,
@@ -581,6 +622,7 @@ export default Plugin.define({
             estimate,
             kept: boundary.kept.length,
             coveredEnd: held.coveredEnd,
+            force,
           })
         }
       }
@@ -601,6 +643,10 @@ export default Plugin.define({
         ...(substitute ? { force: false } : {}),
         substituted: substitute,
         oversizedLastTurn,
+        substitutions: (state.substitutions ?? 0) + (substitute ? 1 : 0),
+        forcedSubstitutions: (state.forcedSubstitutions ?? 0) + (substitute && force ? 1 : 0),
+        lastDecision: decision,
+        lastDecisionAt: now,
       }))
     })
 
@@ -629,6 +675,14 @@ export default Plugin.define({
         return
       }
       event.result = { summary: held.summary }
+      await updateRequestState(sessionID, (state) => ({
+        ...state,
+        compactionHookServes: (state.compactionHookServes ?? 0) + 1,
+      }))
+      info("compaction hook served held summary", {
+        sessionID,
+        coveredEnd: held.coveredEnd,
+      })
     })
 
     await runtime.session.hook("http.response", async (event: any) => {
@@ -677,6 +731,11 @@ export default Plugin.define({
         body = ""
       }
       const namesLimit = /350[,\s]?000/.test(body)
+      const limitClass = namesLimit
+        ? "token-limit"
+        : /\d+ bytes > \d+ maximum/.test(body)
+          ? "byte-limit"
+          : "unknown-size"
       const contextOverflow =
         status === 413 ||
         namesLimit ||
@@ -695,6 +754,7 @@ export default Plugin.define({
       info("recorded rejected request; forcing next substitution", {
         sessionID,
         status,
+        limitClass,
       })
     })
 
