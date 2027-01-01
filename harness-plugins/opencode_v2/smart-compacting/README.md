@@ -48,10 +48,21 @@ The defaults are:
 - `autoCompact: true` applies the summary at the trigger regardless of warmth;
   `false` (the default) leaves a warm session untouched even above the trigger.
 - `pinEntries` maps an instruction entry key to a file path resolved against the
-  project directory. Each file that exists is pinned through
-  `session.instructions.entry.put` on the first `context` call for the session
-  and appears in the outgoing request's system parts. Add a `spec` key naming
-  the task file the session works on.
+  project directory. The default set is the four guardrail documents shown
+  above. Each file that exists and is at most 65,536 UTF-8 bytes (64 KiB) is
+  pinned through `session.instructions.entry.put` on the first `context` call
+  for the session and appears in the outgoing request's system parts; an entry
+  over 65,536 bytes is skipped, with a `[smart-compacting]` warning naming its
+  key and byte size. Measured cost of the default set at the repository root at
+  implementation time (2027-01-01): `wc -c` reports `CHARTER.md` 6,218 bytes and
+  `TESTING.md` 20,465 bytes, with `ARCHITECTURE.md` and `SECURITY.md` absent; the
+  sum is 26,683 bytes, estimated `Math.ceil(26683 / 3.5) = 7,624` tokens at 3.5
+  bytes/token. The dated 2026-12-17..31 window baseline is 12 of 224 session
+  directories carrying guardrail files totalling 1,032,252 bytes (about 28.5k
+  tokens per request when a directory carried all four). The bound rests on the
+  measured per-file basis: 40 of 43 measured entries are kept, and the 3 over
+  64 KiB (2 `ARCHITECTURE.md`, 1 `TESTING.md`) are skipped. Add a `spec` key
+  naming the task file the session works on.
 
 **Where options are read.** A source install reads `ctx.options`; a deployed
 copy receives no `ctx.options` and reads the dedicated JSON file at

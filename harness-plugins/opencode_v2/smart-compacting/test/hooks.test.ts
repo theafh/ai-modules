@@ -235,6 +235,60 @@ describe("apply and pinned entries", () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+
+  test("pins an entry at 65,536 bytes and skips one at 65,537 bytes with a warning", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "smart-compacting-pin-bound-"))
+    const warnings: unknown[][] = []
+    const originalWarn = console.warn
+    console.warn = ((...args: unknown[]) => {
+      warnings.push(args)
+    }) as typeof console.warn
+    try {
+      writeFileSync(join(directory, "CHARTER.md"), "a".repeat(65536))
+      writeFileSync(join(directory, "TESTING.md"), "b".repeat(65537))
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 500,
+          minTailTurns: 2,
+          now: () => 1_000_000,
+        },
+        { directory },
+      )
+      const event = contextEvent({ sessionID: "s1", messages: makeTurns(2, 350) })
+      await callContextHook(context, event)
+
+      // The 65,536-byte entry is pinned; the 65,537-byte entry is skipped.
+      expect(context.instructionEntries.map((entry) => entry.key)).toEqual([
+        "guardrail.charter",
+      ])
+      expect(context.instructionEntries[0].value).toBe("a".repeat(65536))
+      expect(
+        event.system.some(
+          (part: any) => part.metadata?.experimental?.instructions?.key === "guardrail.charter",
+        ),
+      ).toBe(true)
+      expect(
+        event.system.some(
+          (part: any) => part.metadata?.experimental?.instructions?.key === "guardrail.testing",
+        ),
+      ).toBe(false)
+
+      // The skip is recorded through the plugin's warn helper, naming the key
+      // and byte size of the skipped entry.
+      const skipLines = warnings
+        .map((args) => args.map(String).join(" "))
+        .filter((line) => line.includes("skipping pinned entry"))
+      expect(skipLines).toHaveLength(1)
+      expect(skipLines[0]).toContain("guardrail.testing")
+      expect(skipLines[0]).toContain("65537")
+      await context.cleanup()
+    } finally {
+      console.warn = originalWarn
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("hook scope", () => {

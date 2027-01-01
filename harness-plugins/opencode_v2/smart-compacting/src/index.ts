@@ -75,6 +75,8 @@ const HOUR_MS = 3_600_000
 const RESPONSE_BODY_TIMEOUT_MS = 250
 /** Byte cap on the cloned 4xx response body read for classification. */
 const RESPONSE_BODY_BYTE_CAP = 8_192
+/** Largest pinned guardrail entry, in UTF-8 bytes, that will be pinned. */
+const MAX_PIN_ENTRY_BYTES = 65_536
 
 /** The storage key holding one session's rolling summary. */
 export function summaryStorageKey(sessionID: string): string {
@@ -246,13 +248,20 @@ export default Plugin.define({
         if (typeof relativePath !== "string" || relativePath.length === 0) continue
         const filePath = join(directory, relativePath)
         if (!existsSync(filePath)) continue
-        let text: string
+        let bytes: Buffer
         try {
-          text = readFileSync(filePath, "utf8")
+          bytes = readFileSync(filePath)
         } catch (error) {
           warn("could not read pinned entry", { key, path: filePath }, error)
           continue
         }
+        if (bytes.length > MAX_PIN_ENTRY_BYTES) {
+          warn(
+            `skipping pinned entry ${key}: ${bytes.length} bytes exceeds ${MAX_PIN_ENTRY_BYTES} bytes`,
+          )
+          continue
+        }
+        const text = bytes.toString("utf8")
         try {
           await runtime.session.instructions.entry.put({ sessionID, key, value: text })
         } catch (error) {

@@ -2,9 +2,11 @@
 description: "Reconsider smart-compacting's pinned guardrail entries: 12 of 224 session directories carry them at up to ~28.5k tokens per request, and charter-guardrail failed to load."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T12:09:59Z
-status: ready
+updated: 2027-01-01T15:02:40Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Reconsider the pinned guardrail entries
@@ -16,9 +18,9 @@ Ship the guardrail-pinning policy this plugin keeps: a bounded `pinEntries` defa
 ## Context
 
 - `pinEntries` in `src/options.ts` defaults to the four guardrail documents (`CHARTER.md`, `ARCHITECTURE.md`, `TESTING.md`, `SECURITY.md`); `ensurePinnedEntries` writes them through `session.instructions.entry.put` on the first `context` call and `withPinnedParts` appends them to the system parts of every request.
-- The pinning design ("Pin the spec and guardrails ... so they survive every substitution") is in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); warm-only preparation is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
+- The pinning design ("Pin the spec and guardrails ... so they survive every substitution") is in [smart-compacting_plugin.md](smart-compacting_plugin.md); warm-only preparation is in [smart-compacting_warm-summary-request.md](smart-compacting_warm-summary-request.md).
 - Measured per-file sizes across the 12 directories: `CHARTER.md` 11 dirs, average 5,987 bytes, max 7,354; `ARCHITECTURE.md` 10 dirs, average 56,324 bytes, max 79,752 (all 10 over 32,768 bytes, 2 over 65,536); `TESTING.md` 11 dirs, average 22,129 bytes, max 76,508 (2 over 32,768, 1 over 65,536); `SECURITY.md` 11 dirs, average 14,521 bytes, max 18,293. Directories carrying all four: 10, average 99,783 bytes. The repository-root files at writing time are `CHARTER.md` 6,218 bytes and `TESTING.md` 20,465 bytes (no `ARCHITECTURE.md` or `SECURITY.md`), sum 26,683 bytes, `ceil(26,683 / 3.5) = 7,624` tokens — a dated illustration, not a check.
-- The estimator omits the pinned entries appended after the estimate ([smart-compacting_estimator-calibration.md](archive/smart-compacting_estimator-calibration.md), whose `## Approach` item beginning "Include the pinned instruction entries as a separate term" and `## Acceptance` item beginning "`estimateRequestSize` called with the guardrail entries adds an entry whose key is absent from `system`" own the pinned-entries estimate term), so the pinned size is also uncounted in the trigger.
+- The estimator omits the pinned entries appended after the estimate ([smart-compacting_estimator-calibration.md](smart-compacting_estimator-calibration.md), whose `## Approach` item beginning "Include the pinned instruction entries as a separate term" and `## Acceptance` item beginning "`estimateRequestSize` called with the guardrail entries adds an entry whose key is absent from `system`" own the pinned-entries estimate term), so the pinned size is also uncounted in the trigger.
 
 ## Approach
 
