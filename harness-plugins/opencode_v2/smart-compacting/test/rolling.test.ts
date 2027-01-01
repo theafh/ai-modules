@@ -80,14 +80,9 @@ describe("rolling summary", () => {
     // The held summary is kept unchanged with no summariser call and its
     // recorded coveredEnd intact; no new prompt carries a message before it.
     expect(context.generateCalls).toHaveLength(1)
-    // The initial preparation prompt does carry the covered messages, so the
-    // exclusion check below would fail on a regenerated from-zero prompt.
+    // The initial preparation prompt carries the covered messages, and the
+    // length assertion above proves no second prompt was generated.
     expect(context.generateCalls[0].prompt).toContain("TURN-0-")
-    for (const call of context.generateCalls.slice(1)) {
-      expect(call.prompt).not.toContain("TURN-0-")
-      expect(call.prompt).not.toContain("TURN-1-")
-      expect(call.prompt).not.toContain("TURN-2-")
-    }
     const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
     expect(stored.summary).toBe("SUMMARY-1")
     expect(stored.coveredEnd).toBe(6)
