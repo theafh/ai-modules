@@ -603,6 +603,12 @@ suite("the README, wiki, and code state the running-shell hold", () => {
     expect(readme).toContain('an assistant `type: "tool"` part named `shell` whose `state.status` is `running`')
     expect(readme).toContain("backgrounded shell tool part")
     expect(readme).toContain("`state.metadata.status` is `running`")
+    expect(readme).toContain('a `type: "synthetic"` background-result message')
+    expect(readme).toContain('`metadata` carries `source: "shell"`')
+    expect(readme).toContain("a terminal `state` (`completed`)")
+    expect(readme).not.toContain(
+      "until a `type: \"shell\"` message with that `shellID` and a terminal top-level `status` (`exited`, `timeout`, or `killed`) appears anywhere in the history",
+    )
     expect(readme).toMatch(/running shell job holds the step/i)
     expect(readme).toMatch(/step bound stays the last-resort kill/i)
     expect(readme).toMatch(/shell part in the session history that predates this process/i)
@@ -616,6 +622,12 @@ suite("the README, wiki, and code state the running-shell hold", () => {
     expect(text).not.toContain("in both shapes the `SessionMessageInfo` union carries")
     expect(text).toContain("backgrounded shell tool part")
     expect(text).toContain("`state.metadata.shellID`")
+    expect(text).toContain('a `type: "synthetic"` background-result message')
+    expect(text).toContain('`metadata` carries `source: "shell"`')
+    expect(text).toContain("a terminal `state` (the host emits `completed`)")
+    expect(text).not.toContain(
+      "which reads as completed once a `type: \"shell\"` message with that `shellID` and a terminal top-level `status` (`exited`, `timeout`, or `killed`) appears anywhere in the history",
+    )
     expect(text).toMatch(/running shell job holds the step/i)
     expect(text).toMatch(/step bound remains the last-resort kill/i)
     expect(text).toMatch(/shell-part read ignores a shell part that predates this process/i)
@@ -628,6 +640,16 @@ suite("the README, wiki, and code state the running-shell hold", () => {
     expect(source).not.toContain("The idle hook is the only place a child's background work is visible")
     expect(source).not.toContain("The idle hook is the only reporter of a child's background work")
     expect(source).not.toContain("because the runtime cannot see a shell whose idle event it missed")
+    expect(source).toContain('a `type: "synthetic"` background-result message')
+    expect(source).not.toContain(
+      "treated as completed once the history carries a `type: \"shell\"` message with the same `shellID`",
+    )
+  })
+
+  test("the wiki log records the synthetic shell completion update", () => {
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Macro-loop recognizes the synthetic shell completion in liveness")
+    expect(log).toContain("concepts/macro-loop-bounds-and-retry-budget.md")
   })
 })
 

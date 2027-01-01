@@ -2,8 +2,10 @@
 description: "Recognize the current host's synthetic background-result shell completion in macro-loop's liveness read so a completed shell releases its hold and the run reaches done."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2027-01-01T18:27:55Z
-updated: 2027-01-01T19:25:54Z
-status: ready
+updated: 2027-01-01T22:35:21Z
+status: finished
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -18,7 +20,7 @@ reported-by: "Andreas Hoffmann"
 - `sessionShellRunning` treats a backgrounded shell tool part — an assistant `type: "tool"` part named `shell` with `state.status === "completed"`, `state.metadata.status === "running"`, and `state.metadata.shellID` — as running until the history carries a `type: "shell"` message with the same `shellID` and a terminal top-level `status` (`exited`, `timeout`, or `killed`). `childStateFrom` in `src/child-state.ts` feeds that read into the background decision, and `sweepCountedSessions` / `completeIfReady` in `src/tick.ts` keep a run open while any counted session still reports active work.
 - The current host records a backgrounded shell's completion as a `type: "synthetic"` session message whose `metadata` carries `source: "shell"`, `shellID`, `jobID`, `state: "completed"`, and `exit`, with text `<background-result kind="shell" id="…" state="completed" …>`. The original assistant tool part keeps `state.status: "completed"` while `state.metadata.status` stays `"running"`, and the host emits no `type: "shell"` message for that job: a current session store holds zero `type: "shell"` messages.
 - Observed in a two-lane ship run: four completed child sessions whose backgrounded test shells had finished and returned `outcome: "succeeded"` stayed counted active because their synthetic completion messages were ignored, so the run remained `running` with every step terminal and both lanes pushed.
-- Archived precedent [macro-loop_background-shell-liveness-miss.md](archive/macro-loop_background-shell-liveness-miss.md) added the backgrounded tool-part metadata read and explicitly dropped the synthetic completion alternative because it assumed `SessionMessageSynthetic` carries no `shellID`; the current host carries `shellID` and `state` in that message's `metadata`, so the premise no longer holds.
+- Archived precedent [macro-loop_background-shell-liveness-miss.md](macro-loop_background-shell-liveness-miss.md) added the backgrounded tool-part metadata read and explicitly dropped the synthetic completion alternative because it assumed `SessionMessageSynthetic` carries no `shellID`; the current host carries `shellID` and `state` in that message's `metadata`, so the premise no longer holds.
 - Pinned prose and tests that describe the current completion shape: the `sessionShellRunning` doc comment in `src/background.ts`, the README `## Run directory` liveness passage, the `wiki/concepts/macro-loop-bounds-and-retry-budget.md` liveness paragraph, and `test/docs.test.ts` `suite("the README, wiki, and code state the running-shell hold")`. `test/background.test.ts` covers the backgrounded shell part and its `type: "shell"` completion.
 
 ## Approach

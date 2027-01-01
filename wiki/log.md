@@ -3207,3 +3207,9 @@ The bounds page records that a terminal record with an unapplied `owedAction: "f
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the failure-postures section adds the lane-scoped scheduler gate, its scope matching `markLaneSkipped`, the policy applying in `settleAll` phase 3 once the gate opens, and the split from `firstOwedBlockingIndex`; `updated:` becomes 2027-01-01
 - index.md: the bounds summary names the lane-scoped scheduler gate
+
+## [2027-01-01 22:57] update | Macro-loop recognizes the synthetic shell completion in liveness
+
+The bounds page now records that a backgrounded shell tool part reads as completed from either a terminal `type: "shell"` message or a `type: "synthetic"` background-result message carrying `metadata.source: "shell"`, the `shellID`, and a terminal `state` such as `completed`.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the liveness paragraph names both shell completion shapes; `updated:` stays 2027-01-01

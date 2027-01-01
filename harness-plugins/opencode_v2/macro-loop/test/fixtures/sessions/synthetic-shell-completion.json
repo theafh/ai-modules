@@ -1,0 +1,15 @@
+[
+  {
+    "id": "msg-6",
+    "type": "synthetic",
+    "metadata": {
+      "source": "shell",
+      "shellID": "shell-bg-1",
+      "jobID": "job-bg-1",
+      "state": "completed",
+      "exit": 0
+    },
+    "text": "<background-result kind=\"shell\" id=\"job-bg-1\" state=\"completed\" exit=\"0\">done</background-result>",
+    "time": { "created": 4000000001000 }
+  }
+]

@@ -930,6 +930,31 @@ step implement tasks/alpha.md on_error retry(1)
     expect(logEvents(runDir, "return_nudged")).toHaveLength(1)
   })
 
+  test("a counted session's synthetic shell completion releases the hold and lets the run reach done", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro shell counted
+step implement tasks/alpha.md
+`)
+    const idleAt = clock.now()
+    const part = sessionFixture("backgrounded-shell-tool-part.json") as unknown[]
+    const completion = sessionFixture("synthetic-shell-completion.json") as unknown[]
+    child.stateOf = () => shellChildState(part, idleAt)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("running")
+
+    // Without the synthetic completion the counted session still holds the run.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+
+    child.stateOf = () => shellChildState([...part, ...completion], idleAt)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+  })
+
   test("a genuinely idle child still receives its single return nudge", async () => {
     const { runDir, clock, deps, child } = await boot(`macro shell idle
 step implement tasks/alpha.md on_error skip

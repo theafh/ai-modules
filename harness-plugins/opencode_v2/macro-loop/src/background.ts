@@ -152,6 +152,15 @@ function isCurrentShellPart(createdAt: number | null, startedAt: number): boolea
 /** Top-level shell-message statuses that mean the shell job has ended. */
 const TERMINAL_SHELL_STATUSES = new Set(["exited", "timeout", "killed"])
 
+/** Synthetic background-result `metadata.state` values that mean the job ended. */
+const TERMINAL_SYNTHETIC_SHELL_STATES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "timeout",
+  "killed",
+])
+
 /**
  * Read a session's history for a shell job that is still running.
  *
@@ -160,13 +169,16 @@ const TERMINAL_SHELL_STATUSES = new Set(["exited", "timeout", "killed"])
  * `state.status` is `running`, and a backgrounded shell tool part that the
  * host records with `state.status` completed while `state.metadata.status` is
  * still `running` for its `state.metadata.shellID`. A backgrounded shell is
- * treated as completed once the history carries a `type: "shell"` message with
- * the same `shellID` and a terminal top-level `status` (`exited`, `timeout`,
- * or `killed`), matched anywhere in the history because the host mutates the
- * shell message in place when the shell ends. A shell that predates this
- * process's start is ignored under the same process-start-time boundary that
- * ignores a previous process's background marker, so a shell that outlives a
- * server restart is not held to the bound.
+ * treated as completed once the history carries either completion shape for
+ * the same `shellID`: a `type: "shell"` message with a terminal top-level
+ * `status` (`exited`, `timeout`, or `killed`), matched anywhere in the history
+ * because the host mutates the shell message in place when the shell ends, or
+ * a `type: "synthetic"` background-result message whose `metadata` carries
+ * `source: "shell"`, that `shellID`, and a terminal `state` (the host emits
+ * `completed`; a missing or non-terminal `state` is not a completion). A shell
+ * that predates this process's start is ignored under the same
+ * process-start-time boundary that ignores a previous process's background
+ * marker, so a shell that outlives a server restart is not held to the bound.
  *
  * Returns `null` for an unreadable history, `false` for a readable history with
  * no running shell job, and `true` for one with a running shell job.
@@ -183,6 +195,7 @@ export function sessionShellRunning(
       type?: unknown
       status?: unknown
       shellID?: unknown
+      metadata?: unknown
     }
     if (
       record.type === "shell" &&
@@ -191,6 +204,25 @@ export function sessionShellRunning(
       typeof record.shellID === "string"
     ) {
       completedShellIDs.add(record.shellID)
+    }
+    if (
+      record.type === "synthetic" &&
+      typeof record.metadata === "object" &&
+      record.metadata !== null
+    ) {
+      const metadata = record.metadata as {
+        source?: unknown
+        shellID?: unknown
+        state?: unknown
+      }
+      if (
+        metadata.source === "shell" &&
+        typeof metadata.shellID === "string" &&
+        typeof metadata.state === "string" &&
+        TERMINAL_SYNTHETIC_SHELL_STATES.has(metadata.state)
+      ) {
+        completedShellIDs.add(metadata.shellID)
+      }
     }
   }
   for (const message of history) {

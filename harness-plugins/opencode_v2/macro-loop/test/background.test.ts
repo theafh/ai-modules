@@ -152,6 +152,72 @@ describe("session history shell liveness", () => {
     }
   })
 
+  test("a synthetic shell completion with the same shellID clears the backgrounded shell, before or after the part", () => {
+    for (const position of ["before", "after"] as const) {
+      const part = sessionFixture("backgrounded-shell-tool-part.json") as unknown[]
+      const completion = sessionFixture("synthetic-shell-completion.json") as unknown[]
+      const history = position === "before" ? [...completion, ...part] : [...part, ...completion]
+      expect(sessionShellRunning(history)).toBe(false)
+      expect(decisionFor(history)).toEqual({ background: false, backgroundObserved: true })
+    }
+  })
+
+  test("a synthetic message with a different shellID, missing state, or non-terminal state leaves the hold", () => {
+    const part = sessionFixture("backgrounded-shell-tool-part.json") as unknown[]
+    const completion = (sessionFixture("synthetic-shell-completion.json") as Array<{
+      metadata: Record<string, unknown>
+    }>)[0]
+    const variants: unknown[] = [
+      { ...completion, metadata: { ...completion.metadata, shellID: "shell-other" } },
+      {
+        ...completion,
+        metadata: {
+          source: "shell",
+          shellID: completion.metadata.shellID,
+          jobID: completion.metadata.jobID,
+          exit: completion.metadata.exit,
+        },
+      },
+      { ...completion, metadata: { ...completion.metadata, state: "running" } },
+    ]
+    for (const variant of variants) {
+      const history = [...part, variant]
+      expect(sessionShellRunning(history)).toBe(true)
+      expect(decisionFor(history)).toEqual({ background: true, backgroundObserved: true })
+    }
+  })
+
+  test("two backgrounded shells stay running until each shell's own synthetic completion appears", () => {
+    const partFor = (shellID: string) => {
+      const copy = JSON.parse(
+        JSON.stringify(sessionFixture("backgrounded-shell-tool-part.json")),
+      ) as Array<{ content: Array<{ state: { metadata: { shellID: string } } }> }>
+      copy[0].content[0].state.metadata.shellID = shellID
+      return copy[0]
+    }
+    const completionFor = (shellID: string) => {
+      const template = (
+        sessionFixture("synthetic-shell-completion.json") as Array<{
+          id: string
+          metadata: { shellID: string }
+        }>
+      )[0]
+      return {
+        ...template,
+        id: `msg-${shellID}`,
+        metadata: { ...template.metadata, shellID },
+      }
+    }
+    const history = [partFor("shell-bg-1"), partFor("shell-bg-2")]
+    expect(sessionShellRunning(history)).toBe(true)
+
+    const firstDone = [...history, completionFor("shell-bg-1")]
+    expect(sessionShellRunning(firstDone)).toBe(true)
+
+    const bothDone = [...firstDone, completionFor("shell-bg-2")]
+    expect(sessionShellRunning(bothDone)).toBe(false)
+  })
+
   test("two backgrounded shells stay running until each shell's own completion appears", () => {
     const partFor = (shellID: string) => {
       const copy = JSON.parse(

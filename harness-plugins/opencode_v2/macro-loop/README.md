@@ -963,9 +963,12 @@ the plugin reads the session's own history for a running shell job: a
 `type: "shell"` session message whose top-level `status` is `running`, an
 assistant `type: "tool"` part named `shell` whose `state.status` is `running`,
 or a backgrounded shell tool part whose `state.status` is `completed` while its
-`state.metadata.status` is `running` for its `state.metadata.shellID`, until a
-`type: "shell"` message with that `shellID` and a terminal top-level `status`
-(`exited`, `timeout`, or `killed`) appears anywhere in the history.
+`state.metadata.status` is `running` for its `state.metadata.shellID`, until
+either a `type: "shell"` message with that `shellID` and a terminal top-level
+`status` (`exited`, `timeout`, or `killed`) appears anywhere in the history, or
+a `type: "synthetic"` background-result message whose `metadata` carries
+`source: "shell"`, that `shellID`, and a terminal `state` (`completed`) appears
+in the history.
 That read feeds the same background decision, so a running shell job holds the
 step and the lost-return path neither nudges nor fails it while the job runs;
 the step bound stays the last-resort kill and a held shell never extends past
