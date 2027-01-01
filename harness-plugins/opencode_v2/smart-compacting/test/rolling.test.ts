@@ -791,4 +791,61 @@ describe("rolling summary", () => {
     expect(refreshed.system.some((p: any) => p.text === "REFRESHED")).toBe(true)
     await withoutSummary.cleanup()
   })
+
+  test("a summary written directly into storage after a miss is visible on the next read", async () => {
+    const messages = makeTurns(5, 350)
+    const model = { providerID: "gateway", id: "model-a" }
+    const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+    const now = 1_000_000
+    const storage = new Map<string, unknown>([
+      [
+        requestStorageKey("s1"),
+        {
+          lastRequestAt: now,
+          model: fingerprint.model,
+          instructionsHash: fingerprint.instructionsHash,
+          firstMessageKey: fingerprint.firstMessageKey,
+        },
+      ],
+    ])
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: true,
+        now: () => now,
+      },
+      { storage, generate: () => ({ text: "SHOULD NOT GENERATE" }) },
+    )
+
+    // Reads that still find no summary leave the request unsubstituted.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const event = contextEvent({ sessionID: "s1", model, messages })
+      await callContextHook(context, event)
+      expect(event.messages).toHaveLength(messages.length)
+      expect(event.system.some((p: any) => p.text === "SHOULD NOT GENERATE")).toBe(false)
+    }
+    expect(context.generateCalls).toHaveLength(0)
+
+    // A summary written straight into storage, bypassing writeSummary, is
+    // visible on the next read without a restart.
+    storage.set(summaryStorageKey("s1"), {
+      summary: "EXTERNAL SUMMARY",
+      coveredEnd: 6,
+      tailLength: messages.length - 6,
+      model: fingerprint.model,
+      instructionsHash: fingerprint.instructionsHash,
+      firstMessageKey: fingerprint.firstMessageKey,
+      updatedAt: now,
+    } satisfies HeldSummary)
+
+    const after = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(context, after)
+    expect(after.messages.length).toBeLessThan(messages.length)
+    expect(after.system.some((p: any) => p.text === "EXTERNAL SUMMARY")).toBe(true)
+    expect(context.generateCalls).toHaveLength(0)
+    await context.cleanup()
+  })
 })

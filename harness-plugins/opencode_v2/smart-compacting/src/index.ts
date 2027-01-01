@@ -160,15 +160,16 @@ export default Plugin.define({
     const warn = (...args: unknown[]) => console.warn("[smart-compacting]", ...args)
     const logError = (...args: unknown[]) => console.error("[smart-compacting]", ...args)
 
-    // Per-instance caches over `ctx.storage`. `null` records a known absence.
-    const summaryCache = new Map<string, HeldSummary | null>()
+    // Per-instance caches over `ctx.storage`. `summaryCache` holds positive
+    // entries only, so a miss re-reads storage and sees a later write.
+    const summaryCache = new Map<string, HeldSummary>()
     const requestCache = new Map<string, RequestState | null>()
     const pinnedCache = new Map<string, ReadonlyArray<PinnedEntry>>()
     const lastRequestCache = new Map<string, CachedRequest>()
 
     const readSummary = async (sessionID: string): Promise<HeldSummary | undefined> => {
       const cached = summaryCache.get(sessionID)
-      if (cached !== undefined) return cached ?? undefined
+      if (cached !== undefined) return cached
       let raw: unknown
       try {
         raw = await runtime.storage.get(summaryStorageKey(sessionID))
@@ -182,7 +183,6 @@ export default Plugin.define({
           return held
         }
       }
-      summaryCache.set(sessionID, null)
       return undefined
     }
 

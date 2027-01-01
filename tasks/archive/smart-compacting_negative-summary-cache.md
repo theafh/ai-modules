@@ -2,8 +2,10 @@
 description: "Stop smart-compacting's readSummary caching a missing summary for the instance lifetime, so a summary created later is visible without a restart."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T15:45:42Z
-status: ready
+updated: 2027-01-01T14:26:32Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
@@ -16,7 +18,7 @@ Stop `readSummary` from caching a known absence for the plugin instance's lifeti
 ## Context
 
 - `readSummary` in `src/index.ts` caches a negative lookup (`summaryCache`) with the same lifetime as a positive one; the cache is deleted only on `session.deleted`; `writeSummary` overwrites the entry with the new summary before persisting, regardless of persist success.
-- The summary lifecycle (one held summary per session in `ctx.storage`, keyed by session ID) is in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); the warm-only preparation that writes it is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
+- The summary lifecycle (one held summary per session in `ctx.storage`, keyed by session ID) is in [smart-compacting_plugin.md](smart-compacting_plugin.md); the warm-only preparation that writes it is in [smart-compacting_warm-summary-request.md](smart-compacting_warm-summary-request.md).
 
 ## Approach
 
