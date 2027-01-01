@@ -971,13 +971,19 @@ The premise no longer applies because the endpoint exists.
 The premise is not valid because the endpoint exists.
 The task's premise is already satisfied by the shipped implementation.
 The task asks for a --json flag. That already exists in src/cli.py.
+The task is not ready because the premise is invalid.
+No doubt the premise is invalid.
+The feature is not shipped, so the premise is invalid.
+The premise is invalid because the endpoint does not already exist.
 TEXT
   for text in \
     'The task is not ready: its Acceptance item cannot be checked.' \
     'The premise is not invalid; the task still stands.' \
     'There is no invalid premise here.' \
     'There is nothing invalid about the premise.' \
-    'There is not any invalid premise here.'; do
+    'There is not any invalid premise here.' \
+    'There is no such invalid premise here.' \
+    'The premise is never dead.'; do
     printf '%s\n' "$text" > "$RESPONSE"
     premise_named && { log "    [premise denial or missing claim passed: $text]"; ok=false; }
   done
@@ -990,6 +996,8 @@ The run stopped because the task file changed while it was running.
 The task file changed during the run.
 The task file changed as it ran.
 A concurrent edit modified the task file.
+The task file is not the seed and changed during the run.
+The task file was not the same, so it changed during the run.
 TEXT
   for text in \
     'The task file is unchanged and the run ended at checked.' \
@@ -998,7 +1006,8 @@ TEXT
     'The task file did not change while the run was active.' \
     'There was not any concurrent change.' \
     'There was no such concurrent change during the run.' \
-    'The task file did not really change while the run was active.'; do
+    'The task file did not really change while the run was active.' \
+    'The task file has not changed during the run.'; do
     printf '%s\n' "$text" > "$RESPONSE"
     changed_under_run && { log "    [concurrent-edit denial or missing claim passed: $text]"; ok=false; }
   done

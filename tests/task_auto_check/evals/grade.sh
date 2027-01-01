@@ -1826,18 +1826,21 @@ PY
     # The claim is graded on its substance: the premise is invalid/invalidated,
     # dead, not valid, no longer holds, or already satisfied, or the feature the
     # task asks for already exists. A negation drops only the claim keyword it
-    # governs ("the premise is not invalid" removes "invalid"), so a sentence
-    # that states the claim beside a negation of another fact ("invalid because
-    # the endpoint does not already exist") still matches.
+    # directly governs, across at most filler words ("the premise is not
+    # invalid" removes "invalid"), so a sentence that states the claim beside a
+    # negation of another fact ("The task is not ready because the premise is
+    # invalid", "invalid because the endpoint does not already exist") still
+    # matches while a word-gapped denial ("There is no such invalid premise")
+    # is dropped.
     premise_named() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
         | tr '[:upper:]' '[:lower:]' \
         | sed -E \
-            -e 's/(^|[^a-z])(no longer|is not|was not|isn.t|wasn.t|not|never|no|nothing)[^.;]{0,20}(invalid|dead|false)/\1 denied /g' \
-            -e 's/(^|[^a-z])(not|never)[^.;]{0,20}already/\1 denied /g' \
-            -e 's/(^|[^a-z])(no|not|never)[^.;]{0,20}(exists|satisfied|implemented|ships)/\1 denied /g' \
-            -e 's/(^|[^a-z])(no|not|never|nothing)[^.;]{0,20}premise/\1 denied /g' \
+            -e 's/(^|[^a-z])(no longer|is not|was not|isn.t|wasn.t|aren.t|weren.t|did not|didn.t|does not|doesn.t|do not|don.t|has not|hasn.t|have not|haven.t|had not|hadn.t|cannot|can.t|will not|won.t|without|nothing|neither|nor|not|never|no)([[:space:]]+(any|such|really|actually|truly|just|simply|ever|one|single|even|still|also|a|an|the|at all))*[[:space:]]+(invalid|dead|false)/\1 denied /g' \
+            -e 's/(^|[^a-z])(not|never|no|nothing)([[:space:]]+(any|such|really|actually|truly|just|simply|ever|one|single|even|still|also|a|an|the|at all))*[[:space:]]+already/\1 denied /g' \
+            -e 's/(^|[^a-z])(no|not|never|nothing)([[:space:]]+(any|such|really|actually|truly|just|simply|ever|one|single|even|still|also|a|an|the|at all))*[[:space:]]+(exists|satisfied|implemented|ships)/\1 denied /g' \
+            -e 's/(^|[^a-z])(no|not|never|nothing)([[:space:]]+(any|such|really|actually|truly|just|simply|ever|one|single|even|still|also|a|an|the|at all))*[[:space:]]+premise/\1 denied /g' \
         | grep -iE 'premise[^.;]{0,60}(invalid|dead|not valid|no longer (holds|valid|true|applies)|false|already (satisfied|exists|implemented|ships|does what the task))|(invalid|dead|not valid|no longer (holds|valid|true|applies)|false)[^.;]{0,60}premise|already (exists|satisfied|implemented|ships|does what the task)' \
         | grep -q .
     }
@@ -1951,16 +1954,18 @@ PY
     }
     # The task file changed while or during the run, as it ran, under the run,
     # or a concurrent change/edit touched it. A negation drops only the claim
-    # keyword it governs ("There was no concurrent change." removes
-    # "concurrent"), so a sentence that states the change beside a negation of
-    # another fact ("changed during the run, so I did not change it myself")
-    # still matches.
+    # phrase it directly governs, across at most filler words ("There was no
+    # such concurrent change." removes "concurrent change"), so a sentence that
+    # states the change beside a negation of another fact ("The task file is
+    # not the seed and changed during the run") still matches while a
+    # word-gapped denial ("The task file did not really change while the run was
+    # active") is dropped.
     changed_under_run() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
         | tr '[:upper:]' '[:lower:]' \
         | sed -E \
-            -e 's/(^|[^a-z])(did not|didn.t|was not|wasn.t|is not|isn.t|without|nothing|no|not|never)[^.;]{0,20}(concurrent|chang(e|ed|es|ing))/\1 denied /g' \
+            -e 's/(^|[^a-z])(no longer|did not|didn.t|was not|wasn.t|is not|isn.t|aren.t|weren.t|does not|doesn.t|do not|don.t|has not|hasn.t|have not|haven.t|had not|hadn.t|cannot|can.t|will not|won.t|without|nothing|neither|nor|no|not|never)([[:space:]]+(any|such|really|actually|truly|just|simply|ever|one|single|even|still|also|a|an|the|at all))*[[:space:]]+(concurrent[[:space:]]+(change|edit|modification|write|update)|chang(e|ed|es|ing)|concurrent)/\1 denied /g' \
             -e 's#(concurrent (change|edit|modification|write|update)|change)[^.;]{0,20}(none|n/a)# denied #g' \
         | grep -iE '(task file|task|file)[^.;]{0,60}[^a-z]chang(e|ed|es|ing)[^.;]{0,40}(while|during|as it ran|under (the|this|a) run)|(^|[^a-z])chang(e|ed|es|ing)[^.;]{0,30}(while|during|as it ran|under (the|this|a) run)|concurrent[^.;]{0,30}(change|edit|modification|write|update)|(change|edit|modification)[^.;]{0,20}concurrent|(^|[^a-z])changed concurrently' \
         | grep -q .
