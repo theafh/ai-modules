@@ -559,8 +559,9 @@ row. Every row's pass begins with its `dispatch` record, including a pass the
 orchestrator performs inline. Record `dispatch LABEL` before the pass, then
 attach the host helper id afterward with `dispatch LABEL --helper-id ID`
 without starting a new attempt: on an already-`dispatched` row, a supplied
-`--helper-id`, `--model`, `--effort`, or `--route` that differs from the
-row's recorded value updates that field, keeps `attempts` and `dispatched_at`,
+`--helper-id`, `--model`, `--effort`, `--route`, or `--delivery` that differs
+from the row's recorded value updates that field, keeps `attempts` and
+`dispatched_at`,
 and appends an attach record. A plain repeat `dispatch` on a `dispatched` row,
 including one carrying only values already recorded, is refused and leaves the
 row unchanged. A writer row on an owned target is refused on the same terms
