@@ -1,7 +1,7 @@
 ---
 title: OpenCode plugin loading
 created: 2026-11-05
-updated: 2026-12-17
+updated: 2027-01-01
 type: concept
 tags: [opencode, plugin, discovery, deployment]
 confidence: high
@@ -109,6 +109,7 @@ manual alternative, which is what
 - [Install a local OpenCode plugin](../procedures/install-a-local-opencode-plugin.md)
 - [SST OpenCode](../entities/sst-opencode.md)
 - [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md)
+- [Does smart-compacting still earn its place after substitution instrumentation?](../queries/smart-compacting-keep-or-remove.md)
 
 ## Derived from
 

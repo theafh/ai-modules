@@ -2,7 +2,7 @@
 description: "Include the tools schema in smart-compacting's cold fingerprint: a tools change invalidates the gateway prefix cache but the cold predicate does not see it."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T18:22:08Z
+updated: 2027-01-01T11:51:53Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -17,7 +17,7 @@ Include the tools schema in the cold fingerprint so a tools change that invalida
 
 - `fingerprintOf` in `src/summary.ts` builds `instructionsHash` and `firstMessageKey` from the system and messages; the cold predicate checks `requestState.model !== fingerprint.model`, `requestState.instructionsHash !== fingerprint.instructionsHash`, and `requestState.firstMessageKey !== fingerprint.firstMessageKey`. The estimator, by contrast, includes `event.tools`.
 - The gateway's cache-warmth rule and the three rejection rules are in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); the warm-only preparation and cold predicate design are in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
-- The 2026-12-17..31 analysis could not separate a new-token-at-once rejection from a cache miss caused by a prefix change; the tools schema is one unrecorded prefix component.
+- The gateway request log's `new_tokens` field is 0-7,092 on the fresh warm rejection rows, so those rejections were not a new-token-at-once turn but the upstream charging the whole prompt as new (a cache miss, inferred from the gateway-reported magnitude against that field); the tools schema is one unrecorded prefix component.
 
 ## Approach
 

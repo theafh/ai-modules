@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-29 | Total pages: 51
+> Last updated: 2027-01-01 | Total pages: 52
 
 ## Entities
 
@@ -57,6 +57,7 @@
 
 ## Queries
 
+- [Does smart-compacting still earn its place after substitution instrumentation?](queries/smart-compacting-keep-or-remove.md): the open 14-day re-measurement question, its baseline and cost envelope, and the `unknown-size` classification caveat that must be settled before judging it.
 - [What remains unverified about Google Antigravity?](queries/antigravity-open-verification-gaps.md): the four open gaps, the evidence behind each, and which one gates a design decision.
 - [Will a context-metrics or self-compaction plugin make OpenCode faster or better?](queries/opencode-context-metrics-plugin.md): the measured answer (no), why prefill is not the bottleneck and a near-97% cache makes rewriting harmful, the rejected designs, and the one boundary that survives.
 

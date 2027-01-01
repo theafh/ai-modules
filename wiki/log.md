@@ -3186,3 +3186,11 @@ The registry and ownership pages now record that requeue adopts an untracked `aw
 - concepts/macro-loop-run-registry.md: the control passage adds untracked `awaiting_operator` requeue adoption and untracked paused budget adoption; `updated:` stays 2026-12-29
 - concepts/macro-loop-run-ownership.md: the control adoption passage adds the same adoption cases and stale stop-reason clearing; `updated:` stays 2026-12-29
 - index.md: the ownership summary names the untracked `awaiting_operator` requeue and untracked paused budget adoption
+
+## [2027-01-01 13:53] create | Smart-compacting keep-or-remove open question
+
+A query page records the open question of whether smart-compacting still earns its place after substitution instrumentation, including the 14-day re-measurement shape, the first window's baseline and cost envelope, and the generic-413 `unknown-size` classification caveat.
+
+- queries/smart-compacting-keep-or-remove.md: created
+- concepts/opencode-plugin-loading.md: related-concepts link to the new query page
+- index.md: listed the new query page and updated the page count

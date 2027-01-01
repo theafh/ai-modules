@@ -3,7 +3,7 @@ description: "Build the ghost_writer skill: rules for writing and especially edi
 scope: "ai_editorial plugin"
 created: 2026-06-01T21:31:06Z
 updated: 2026-12-25T22:20:37Z
-status: ready
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

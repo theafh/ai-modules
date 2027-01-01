@@ -2,7 +2,7 @@
 description: "Handle an oversized last turn in smart-compacting's keep boundary: computeKeepBoundary keeps a turn that alone exceeds keepSize whole, defeating the budget."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T17:00:37Z
+updated: 2027-01-01T11:09:51Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -17,6 +17,7 @@ Handle the case where the last turn alone exceeds `keepSize`: `computeKeepBounda
 
 - `computeKeepBoundary` in `src/keep.ts` keeps an oversized last turn whole with a warning ("keep a last turn that alone exceeds `keepSize` whole while recording a warning, because the alternative is an invalid request", in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md)).
 - The kept tail is `keepSize` tokens (default 60,000) and the summary replaces the middle; warm-only preparation is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
+- The gateway's live configuration pins `max_new_tokens_per_turn = 350_000` and `cold_body_bytes = 1_260_291`; the tracked default `0` derives `ceil(1,260,291 / 3.6) = 350,081`, and live probes on 2027-01-01 confirmed the upstream's new-session and per-turn limits at 350,000 tokens at the 3.6 divisor (`raw body bytes / 3.6`). The constant `GATEWAY_COLD_TOKEN_LIMIT = 350_000` is therefore the conservative token limit; the byte bound is 1,260,291 bytes.
 
 ## Approach
 

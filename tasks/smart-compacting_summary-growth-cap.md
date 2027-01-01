@@ -2,7 +2,7 @@
 description: "Cap smart-compacting's held summary and bound the compaction hook's returned summary; combineSummary grows unbounded (max 292,370 chars)."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T08:56:21Z
+updated: 2027-01-01T11:04:04Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -18,7 +18,7 @@ Bound the held summary's size and the summary the `compaction` hook returns. `co
 - `combineSummary` in `src/summary.ts` builds the next summary text from the previous summary and the delta; the `compaction` hook in `src/index.ts` sets `event.result = { summary: held.summary }` when `isSummaryFresh` holds, with no size bound.
 - Dropping the oldest text while keeping `coveredEnd` would create a gap `summaryCoversTail` cannot see, because it checks coverage by `coveredEnd` and the keep-boundary index only; regenerating from the preparing request's `messages` at the current `coveredEnd` is the gap-free way to shrink.
 - The rolling-summary rules ("summarize only the delta and extend the held summary", "summarize everything before the keep boundary", "invalidate the held summary when the tail since its covered range exceeds `keepSize`") are in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); warm-only preparation is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
-- Plugin storage held 397 summary keys all-time and 372 updated in the window; the summary text written in the window totals 8,583,391 bytes.
+- Plugin storage held 432 summary keys all-time and 398 updated in the window; the summary text written in the window totals 9,231,168 bytes. The 16 summaries at or above 100,000 characters and the 5 at or above 200,000 characters are character counts; 4 exceed the 60,000-token cap (210,000 bytes at 3.5).
 
 ## Approach
 
