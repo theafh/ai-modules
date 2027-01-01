@@ -250,6 +250,44 @@ describe("summary growth cap", () => {
     expect(stored.summary).toBe(oversized)
     expect(stored.summary).not.toBe(regenerated)
     expect(stored.coveredEnd).toBe(6)
+
+    // The withheld regeneration recorded a failure key over its prompts, so
+    // the unchanged retry makes no further summariser call.
+    const state = context.storageMap.get(requestStorageKey("s1")) as any
+    expect(typeof state.failedSummaryKey).toBe("string")
+    const callsAfterFirst = context.generateCalls.length
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(callsAfterFirst)
+    await context.cleanup()
+  })
+
+  test("a cold request with a fresh over-cap held summary regenerates it before substitution", async () => {
+    const messages = makeTurns(5, 350)
+    const oversized = "OLD-OVER-CAP ".repeat(100)
+    expect(estimateText(oversized)).toBeGreaterThan(SUMMARY_SIZE)
+    const storage = seedStorage({
+      sessionID: "s1",
+      messages,
+      summary: oversized,
+      coveredEnd: 6,
+    })
+    // No recorded last request time: the first request after a restart is cold.
+    storage.delete(requestStorageKey("s1"))
+    const context = await setup(baseOptions(), {
+      storage,
+      generate: () => ({ text: "REGENERATED SUMMARY" }),
+    })
+    const event = contextEvent({ sessionID: "s1", model: MODEL, messages: [...messages] })
+    await callContextHook(context, event)
+
+    // The over-cap held summary is regenerated on the cold path and the
+    // in-cap result is substituted instead of withholding the request.
+    expect(context.generateCalls).toHaveLength(1)
+    const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(stored.summary).toBe("REGENERATED SUMMARY")
+    expect(stored.coveredEnd).toBe(6)
+    const state = context.storageMap.get(requestStorageKey("s1")) as any
+    expect(state.lastDecision).toBe("substituted")
     await context.cleanup()
   })
 })

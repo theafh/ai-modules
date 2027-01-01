@@ -444,6 +444,7 @@ export default Plugin.define({
           summaryTokens: estimateText(summary),
           summarySize: options.summarySize,
         })
+        await recordFailure()
         return undefined
       }
 
@@ -582,7 +583,8 @@ export default Plugin.define({
         minTailTurns: options.minTailTurns,
       }
       const fresh = held ? isSummaryFresh(held, summaryCheck) : false
-      if (cold && estimate >= options.triggerSize && !fresh) {
+      const heldOverCap = held ? summaryExceedsCap(held.summary) : false
+      if (cold && estimate >= options.triggerSize && (!fresh || heldOverCap)) {
         const refreshed = await generateSummary(sessionID, cached)
         if (refreshed) held = refreshed
       }

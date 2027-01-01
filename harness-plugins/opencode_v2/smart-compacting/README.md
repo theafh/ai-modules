@@ -131,8 +131,9 @@ compaction to generate a fresh summary.
 `session.step.ended` prepares a summary for a warm recorded request at or above
 `triggerSize - prepareMargin`. On a cold request at or above `triggerSize` (the
 substitution condition in the `context` hook), when no valid summary covers the
-kept tail — no held summary, a stale `coveredEnd`, or a prefix mismatch — the
-`context` hook runs one bounded summary refresh before the request is sent.
+kept tail — no held summary, a stale `coveredEnd`, a prefix mismatch, or a held
+summary over `summarySize` — the `context` hook runs one bounded summary refresh
+before the request is sent.
 Substitution requires `prefixMatches`, `summaryCoversTail`, and a summary within
 `summarySize`, so a prefix-mismatched or over-cap held summary is not substituted
 when the refresh call rejects
