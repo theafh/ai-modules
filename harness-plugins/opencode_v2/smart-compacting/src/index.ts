@@ -292,11 +292,11 @@ export default Plugin.define({
         // already covers the kept tail. Reusing it unchanged keeps its
         // recorded coveredEnd so a later forward extension starts from the
         // same index instead of re-summarising covered messages.
-        if (existing.coveredEnd >= coveredEnd) {
+        if (existing.coveredEnd >= coveredEnd && existing.coveredEnd <= messages.length) {
           info("summary reused", { sessionID, coveredEnd: existing.coveredEnd })
           return existing
         }
-        if (existing.coveredEnd > 0) {
+        if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
           previousSummary = existing.summary
           from = existing.coveredEnd
           extend = true

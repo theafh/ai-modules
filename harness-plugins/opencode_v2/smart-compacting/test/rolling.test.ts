@@ -94,6 +94,49 @@ describe("rolling summary", () => {
     await context.cleanup()
   })
 
+  test("regenerates from scratch when the message list shrinks below the held coveredEnd", async () => {
+    let now = 1_000_000
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 400,
+        prepareMargin: 100,
+        keepSize: 400,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const full = makeTurns(5, 350)
+    await prepareSession(context, "s1", full)
+    expect(context.generateCalls).toHaveLength(1)
+    const before = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(before.coveredEnd).toBe(6)
+
+    // Drop the tail so the held coveredEnd (6) now exceeds the message list
+    // length (5) while the first message and keep boundary stay valid.
+    now += 5 * 3_600_000
+    const shrunk = full.slice(0, 5)
+    const boundary = computeKeepBoundary(shrunk, { keepSize: 400, minTailTurns: 2 })
+    expect(boundary.startIndex).toBeGreaterThan(0)
+    expect(before.coveredEnd).toBeGreaterThan(shrunk.length)
+    const event = contextEvent({ sessionID: "s1", messages: shrunk })
+    await callContextHook(context, event)
+
+    // An out-of-range held summary must not be reused or extended: it
+    // regenerates from message 0 and substitutes the fresh summary.
+    expect(context.generateCalls).toHaveLength(2)
+    expect(context.generateCalls[1].prompt).toContain("TURN-0-")
+    const after = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(after.summary).toBe("SUMMARY-2")
+    expect(after.coveredEnd).toBe(2)
+    expect(event.messages.length).toBeLessThan(shrunk.length)
+    expect(event.system.some((p: any) => p.text === "SUMMARY-2")).toBe(true)
+    await context.cleanup()
+  })
+
   test("extends the summary by only the delta when the boundary moves", async () => {
     let summaryCount = 0
     const context = await setup(
