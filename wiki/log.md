@@ -3187,6 +3187,12 @@ The registry and ownership pages now record that requeue adopts an untracked `aw
 - concepts/macro-loop-run-ownership.md: the control adoption passage adds the same adoption cases and stale stop-reason clearing; `updated:` stays 2026-12-29
 - index.md: the ownership summary names the untracked `awaiting_operator` requeue and untracked paused budget adoption
 
+## [2027-01-01 14:40] update | Macro-loop fold resolver bound falls back to a wrapper lane's first instance
+
+The lane-isolation page now records that a completion fold with no own `commit`/`finish` step uses the bound of the lane's first member instance for its conflict resolver, so a wrapper lane opening with a short `command` guard caps the resolver at that guard's bound.
+
+- concepts/macro-loop-lane-isolation.md: the settle-time fold passage names the completion-fold bound fallback (`folding[0] ?? sample` in `finalizeLanes`); `updated:` becomes 2027-01-01
+
 ## [2027-01-01 13:53] create | Smart-compacting keep-or-remove open question
 
 A query page records the open question of whether smart-compacting still earns its place after substitution instrumentation, including the 14-day re-measurement shape, the first window's baseline and cost envelope, and the generic-413 `unknown-size` classification caveat.

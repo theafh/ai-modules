@@ -11,16 +11,27 @@
 #
 # `task_file` has no default, so a copy run without `--param task_file=<name>`
 # is refused at start and selects nothing.
+#
+# Authoring defaults for a copy: keep `tokens=unbounded` on a flat-rate provider
+# unless a cap is deliberate; raise `wallclock` and `iterations` to cover the
+# whole work list; size each `bound=` from measured runs because an overrun is a
+# kill, and `retry(1)` leaves no policy retry after a bound kill. For a parallel
+# backlog, put `parallel N` on one `foreach` (two sibling blocks with no
+# `parallel` clause run serially), keep tasks that touch the same shared files in
+# one lane, and gate the work set with a deterministic `command` rather than an
+# LLM `select` step. A lane fold conflict resolver runs under the folding step's
+# bound, or under the lane's first-instance bound when a wrapper lane has no
+# folding step of its own, so a short guard command can starve the resolver.
 macro single-task-implement-audit
 param task_file
-budget iterations=40 wallclock=10h consecutive_errors=3
+budget iterations=300 wallclock=14d tokens=unbounded consecutive_errors=3
 foreach tasks(name=$task_file) as task
-  step custom task_auto_check on_error retry(2) skip bound=30m
+  step custom task_auto_check on_error retry(2) skip bound=1h
   repeat max_rounds=3 on_unmet stop
-    step implement "Work the carried findings from the prior round when the brief relays them; otherwise implement this task." on_error retry(1) escalate bound=3h
+    step implement "Work the carried findings from the prior round when the brief relays them; otherwise implement this task." on_error retry(1) escalate bound=6h
     step audit on_error retry(1) escalate bound=3h
-    step commit on_error stop bound=30m
+    step commit on_error stop bound=1h
   until audit_stamped
-  step finish on_error skip bound=30m
-  step commit on_error stop bound=30m
+  step finish on_error skip bound=1h
+  step commit on_error stop bound=1h
 end

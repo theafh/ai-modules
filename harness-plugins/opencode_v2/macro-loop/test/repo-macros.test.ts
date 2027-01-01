@@ -70,6 +70,7 @@ describe("repo ship macro select overrides", () => {
     "backlog-single-lane-ship.macro",
     "five-lane-scope-ship.macro",
     "four-lane-scope-ship.macro",
+    "ready-two-lane-smart-compacting-ship.macro",
     "six-lane-slice-ship.macro",
     "tests-single-lane-ship.macro",
   ]

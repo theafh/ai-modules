@@ -474,11 +474,13 @@ end
 The runtime keeps up to that block's width of children in flight and dispatches
 the next item on the tick that observes a return. A work item's own steps stay
 ordered, including its repeat rounds, so `implement`, `commit`, and `audit` for
-one item never overlap. Sibling blocks run together, each capped by its own
-width; an outer block caps the total in flight across everything it encloses, so
-a nested `parallel` block can only narrow its parent. A block with no `parallel`
-clause keeps the one-child-at-a-time order, and a resumed v1 run reads every
-stored instance as width 1.
+one item never overlap. Two sibling blocks that both declare `parallel` run
+together, each capped by its own width; two sibling blocks with no `parallel`
+clause stay serial, so a macro that wants two lanes side by side gives each
+block its own width or uses one pool. An outer block caps the total in flight
+across everything it encloses, so a nested `parallel` block can only narrow its
+parent. A block with no `parallel` clause keeps the one-child-at-a-time order,
+and a resumed v1 run reads every stored instance as width 1.
 
 The pool keeps the run deterministic and resumable: every instance has a record
 at start, the position is derived from the lowest non-terminal record rather
@@ -688,6 +690,89 @@ block's later repeat rounds. And a step-level `skip` abandons the innermost item
 only, so inside nested `foreach` blocks the enclosing item's later steps still
 run.
 
+## Authoring reliable defaults
+
+A macro that runs unattended should set its limits and its parallelism on
+purpose. These are the defaults and the pitfalls that cost runs in practice.
+
+### Budget
+
+A spec that omits `budget` gets `iterations=200 wallclock=8h tokens=unbounded
+consecutive_errors=3`. A long backlog run exhausts the default iteration or
+wallclock window and stops. Set `iterations` and `wallclock` to cover the whole
+work list (for example `iterations=3000 wallclock=60d`), and keep `tokens=unbounded`
+on a flat-rate provider unless a cap is deliberate; an explicit `tokens=` copied
+from an older macro is a hard stop. Raise `consecutive_errors` for a
+skip-and-continue run that expects transient failures. A budget stop pauses the
+run and `macro budget <run> ...` lifts it, but sizing it correctly up front
+avoids a stopped run overnight.
+
+### Step bounds
+
+A step without `bound=` gets `DEFAULT_BOUND`, 30 minutes. Size each verb from
+measured runs: `implement` and test-fix prompts often need 3h-6h, `audit` 1.5h-3h,
+`review` 4h-6h, and `commit`, `finish`, and `push` 30m-1h. The bound is a kill,
+not a deadline: an overrun fails the step and consumes the shared retry counter,
+so `retry(1)` leaves no policy retry after a bound kill while `retry(2)` gives
+one.
+
+A fold-conflict resolver runs under the bound of the step whose `commit` or
+`finish` triggered the fold. A completion fold of a lane with no own
+`commit`/`finish` step (for example an outer lane that only wraps an inner
+`foreach`) falls back to the bound of that lane's first instance. When that
+first instance is a short `command` guard such as `bound=2m`, the resolver gets
+only two minutes and overruns on a real conflict. Give the guard a generous
+bound (at least 30m), give the lane its own folding step, or use a single
+parallel pool when no extra wrapper layer is needed.
+
+### Parallelism
+
+Parallelism comes only from `parallel N` on a `foreach`. Two sibling `foreach`
+blocks with no `parallel` clause run one after the other, not side by side. A
+single pool is usually the simplest balanced shape:
+
+```text
+foreach tasks(status=ready) as task parallel 4
+  step implement $task
+end
+```
+
+It dispatches the next item as a slot frees, so the lanes stay balanced without
+pre-splitting the work list. To keep coupled siblings in one lane, use an outer
+`foreach files(glob=.opencode/lanes/*.lane) as lane parallel 2` with an inner
+`foreach tasks(status=ready) as task` (default width 1); the outer lanes run
+together and each lane's tasks run sequentially. Gate the work set with a
+deterministic `command` that exits 0 for accepted items and 1 for rejected ones
+under `on_error skip`, not with an LLM `select` step: a failed return can be held
+behind a lower pending step while the next step still advances the item.
+
+Parallel lanes can edit the same files, and the fold then hits a cherry-pick
+conflict. Keep tasks that touch the same shared files (for example
+`ARCHITECTURE.md`, `src/main.rs`, or `wiki/log.md`) in the same lane or run them
+sequentially, and keep the pool width modest (2-4). A settle-time fold conflict
+applies the folding step's `on_error`: `stop` halts the whole run, while `skip`
+abandons that lane and leaves the other lanes running. A completion fold never
+applies the folding step's policy; after three attempts it marks only that lane
+terminal and leaves the other lanes running. Verify the pool is actually
+parallel before walking away: after the first tick, `macro status` should show
+more than one dispatched child across the lanes.
+
+### Skip-and-continue
+
+For unattended backlog runs, use skip-and-continue on task steps:
+`on_error retry(n) skip` on implement, audit, and review; `repeat ... on_unmet
+abandon`; and a high `consecutive_errors`. A step-level `skip` abandons the rest
+of that work item and advances to the next. Keep fail-fast only where a
+half-landed change must stop the run, and remember that a `commit` inside a lane
+with `on_error stop` turns one lane's fold conflict into a whole-run stop; use
+`skip` on lane commits when the goal is to ship the other tasks and leave the
+failed lane retained as evidence.
+
+The default template `single-task-implement-audit.macro`, also the `macro new`
+scaffold, carries these budget and bound defaults; start a new macro with
+`macro new <name>` and copy a shipped preset's lane shape when the job is a
+backlog rather than one task.
+
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
@@ -710,8 +795,10 @@ genuine cherry-pick conflict
 on a settle-time fold — unmerged paths in a clean fold target — dispatches one
 resolver child in that target worktree with the conflicting paths, the selected
 commit range, the target branch, and the lane branch. The folding step stays
-pending across ticks while the resolver works under the folding step's bound, and
-the resolver's tokens count like any other child's. `fold_resolver_dispatched`
+pending across ticks while the resolver works under the folding step's bound (a
+completion fold with no `commit`/`finish` step of its own uses the bound of the
+lane's first member instance instead), and the resolver's tokens count like any
+other child's. `fold_resolver_dispatched`
 records the dispatch, `fold_resolver_resolved` or `fold_resolver_failed` records
 the outcome, and `macro status` lists each resolver with its status, outcome, session id, and one-line summary (whitespace runs collapsed to single spaces, capped at 80 characters with a trailing `…`).
 The resolver brief carries the lockstep version rule for plugin and marketplace
