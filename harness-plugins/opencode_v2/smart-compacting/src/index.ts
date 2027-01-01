@@ -65,6 +65,11 @@ export {
   type SummaryFingerprint,
 } from "./summary.js"
 
+/**
+ * The gateway's cold-context token limit. A substituted request estimated
+ * above this is withheld and sent uncompacted instead of being rejected.
+ */
+export const GATEWAY_COLD_TOKEN_LIMIT = 350_000
 const HOUR_MS = 3_600_000
 /** Hard timeout for reading a cloned 4xx response body. */
 const RESPONSE_BODY_TIMEOUT_MS = 250
@@ -91,6 +96,8 @@ interface RequestState {
   failedSummaryKey?: string
   /** Whether the previous outgoing request was substituted with a summary. */
   substituted?: boolean
+  /** Whether the previous request's last turn alone exceeded `keepSize`. */
+  oversizedLastTurn?: boolean
 }
 
 interface CachedRequest {
@@ -464,15 +471,17 @@ export default Plugin.define({
         else if (cold) substitute = valid
       }
 
+      const boundary = computeKeepBoundary(originalMessages, {
+        keepSize: options.keepSize,
+        minTailTurns: options.minTailTurns,
+        onWarning: warn,
+      })
+      const oversizedLastTurn = boundary.warning !== undefined
+      await updateRequestState(sessionID, (state) => ({ ...state, oversizedLastTurn }))
+
       event.system = withPinnedParts(originalSystem, pinned)
       if (substitute && held) {
-        const boundary = computeKeepBoundary(originalMessages, {
-          keepSize: options.keepSize,
-          minTailTurns: options.minTailTurns,
-          onWarning: warn,
-        })
-        event.messages = [...boundary.kept]
-        event.system = [
+        const substitutedSystem = [
           ...(event.system as unknown[]),
           {
             type: "text",
@@ -480,12 +489,30 @@ export default Plugin.define({
             metadata: { smartCompacting: { kind: "summary" } },
           },
         ]
-        info("substituted compacted request", {
-          sessionID,
-          estimate,
-          kept: boundary.kept.length,
-          coveredEnd: held.coveredEnd,
+        const compactedEstimate = estimateRequestSize({
+          system: substitutedSystem,
+          tools: event.tools as Record<string, unknown> | undefined,
+          messages: boundary.kept,
         })
+        if (compactedEstimate > GATEWAY_COLD_TOKEN_LIMIT) {
+          substitute = false
+          info("withheld substitution: compacted request exceeds gateway cold limit", {
+            sessionID,
+            estimate,
+            compactedEstimate,
+            limit: GATEWAY_COLD_TOKEN_LIMIT,
+            kept: boundary.kept.length,
+          })
+        } else {
+          event.messages = [...boundary.kept]
+          event.system = substitutedSystem
+          info("substituted compacted request", {
+            sessionID,
+            estimate,
+            kept: boundary.kept.length,
+            coveredEnd: held.coveredEnd,
+          })
+        }
       }
 
       // Re-read before writing so a failedSummaryKey recorded by a cold-path
@@ -503,6 +530,7 @@ export default Plugin.define({
         // request can substitute.
         ...(substitute ? { force: false } : {}),
         substituted: substitute,
+        oversizedLastTurn,
       })
     })
 

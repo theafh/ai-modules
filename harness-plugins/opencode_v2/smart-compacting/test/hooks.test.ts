@@ -3,9 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { estimateText } from "../src/budget.js"
-import { requestStorageKey, summaryStorageKey, type HeldSummary } from "../src/index.js"
+import {
+  GATEWAY_COLD_TOKEN_LIMIT,
+  requestStorageKey,
+  summaryStorageKey,
+  type HeldSummary,
+} from "../src/index.js"
 import { fingerprintOf } from "../src/summary.js"
 import {
+  assistantMessage,
   assistantToolCall,
   callContextHook,
   contextEvent,
@@ -624,5 +630,62 @@ describe("fallback and compaction", () => {
     expect(firstMismatch.messages).toBe(changedFirst)
     expect(context.generateCalls).toHaveLength(generateBefore)
     await context.cleanup()
+  })
+
+  test("withholds substitution when an oversized kept last turn would exceed the gateway cold limit", async () => {
+    const model = { providerID: "gateway", id: "model-a" }
+    const now = 1_000_000
+    const run = async (tailBytes: number) => {
+      const messages = [
+        ...makeTurns(3, 350),
+        userMessage(`HUGE-USER ${"a".repeat(tailBytes)}`, "huge-u"),
+        assistantMessage(`HUGE-ASSISTANT ${"a".repeat(tailBytes)}`, "huge-a"),
+      ]
+      const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+      const held: HeldSummary = {
+        summary: "SEEDED SUMMARY",
+        coveredEnd: 6,
+        tailLength: messages.length - 6,
+        model: fingerprint.model,
+        instructionsHash: fingerprint.instructionsHash,
+        firstMessageKey: fingerprint.firstMessageKey,
+        updatedAt: 0,
+      }
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 60_000,
+          minTailTurns: 1,
+          autoCompact: true,
+          now: () => now,
+        },
+        { storage: new Map([[summaryStorageKey("s1"), held]]) },
+      )
+      const event = contextEvent({ sessionID: "s1", model, messages: [...messages] })
+      await callContextHook(context, event)
+      return { context, messages, event }
+    }
+
+    // Last turn ~100k tokens: oversized against keepSize 60,000, but the kept
+    // tail stays under the gateway's 350,000-token cold limit, so it substitutes.
+    expect(GATEWAY_COLD_TOKEN_LIMIT).toBe(350_000)
+    const under = await run(180_000)
+    expect(under.event.messages).toEqual(under.messages.slice(6))
+    expect(under.event.system.some((p: any) => p.text === "SEEDED SUMMARY")).toBe(true)
+    const underState = under.context.storageMap.get(requestStorageKey("s1")) as any
+    expect(underState.oversizedLastTurn).toBe(true)
+    expect(underState.substituted).toBe(true)
+    await under.context.cleanup()
+
+    // Last turn ~500k tokens: its kept tail alone exceeds the gateway cold
+    // limit, so the substitution is withheld and the request stays uncompacted.
+    const over = await run(900_000)
+    expect(over.event.messages).toEqual(over.messages)
+    expect(over.event.system.some((p: any) => p.text === "SEEDED SUMMARY")).toBe(false)
+    const overState = over.context.storageMap.get(requestStorageKey("s1")) as any
+    expect(overState.oversizedLastTurn).toBe(true)
+    expect(overState.substituted).toBe(false)
+    await over.context.cleanup()
   })
 })
