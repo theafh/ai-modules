@@ -2,8 +2,8 @@
 description: "Recognize the current host's synthetic background-result shell completion in macro-loop's liveness read so a completed shell releases its hold and the run reaches done."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2027-01-01T18:27:55Z
-updated: 2027-01-01T18:27:55Z
-status: open
+updated: 2027-01-01T19:25:54Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
