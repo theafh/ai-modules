@@ -47,9 +47,10 @@ The defaults are:
 - `summarySize` is the largest held summary, in estimated tokens at 3.5 bytes
   per token (`estimateText`), defaulting to `60000` to match `keepSize`. The cap
   is checked on the completed summary before it is stored and on a summary read
-  back from storage. An over-cap held summary is regenerated from the original
-  messages up to its `coveredEnd` in bounded prompts rather than dropped or
-  reused; if regeneration fails or the regenerated text still exceeds the cap,
+  back from storage. An over-cap held summary is regenerated in bounded prompts
+  from the original messages from the start up to the current keep boundary,
+  recording that index as the new `coveredEnd`, rather than dropped or reused;
+  if regeneration fails or the regenerated text still exceeds the cap,
   the existing summary stays in place and no over-cap text is stored. An
   over-cap held summary is neither substituted into a request nor returned by
   the `compaction` hook: the substitution is withheld and the request is sent
