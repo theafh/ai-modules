@@ -837,6 +837,7 @@ describe("fallback and compaction", () => {
     const overState = over.context.storageMap.get(requestStorageKey("s1")) as any
     expect(overState.oversizedLastTurn).toBe(true)
     expect(overState.substituted).toBe(false)
+    expect(overState.lastDecision).toBe("withheld")
     await over.context.cleanup()
   })
 })

@@ -36,11 +36,13 @@ The defaults are:
   `350,000 - 67,477 = 282,523`, rounded down to `280000`.
 - `keepSize` is the largest full-turn suffix kept verbatim. The tail snaps to a
   user message so a tool call is never split from its result; `minTailTurns` is
-  the fewest full turns the tail may hold, and an oversized last turn is kept
-  whole with a warning. When the would-be substituted request still estimates
-  above the gateway's 350,000-token cold limit (`GATEWAY_COLD_TOKEN_LIMIT`), the
-  substitution is withheld and the request is sent uncompacted; the request
-  state records `oversizedLastTurn` for observability.
+  the fewest full turns the tail may hold, and a last turn alone above
+  `keepSize` is kept whole with a warning, recorded as the keep-boundary warning
+  flag `oversizedLastTurn`. When the would-be substituted request still
+  estimates above the gateway's 350,000-token cold limit
+  (`GATEWAY_COLD_TOKEN_LIMIT`), the substitution is withheld and the request is
+  sent uncompacted; the withheld outcome is named by its `withheld substitution`
+  log line and by `lastDecision`.
 - `prepareMargin` starts rolling-summary preparation at
   `triggerSize - prepareMargin` (`240,000` by default), so the summary is ready
   before the trigger. It stays at `40000` because the measured per-turn trailing

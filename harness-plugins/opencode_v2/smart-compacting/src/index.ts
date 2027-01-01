@@ -91,6 +91,7 @@ export function requestStorageKey(sessionID: string): string {
 
 export type RequestDecision =
   | "substituted"
+  | "withheld"
   | "skipped-warm"
   | "skipped-no-summary"
   | "skipped-below-trigger"
@@ -607,6 +608,7 @@ export default Plugin.define({
         })
         if (compactedEstimate > GATEWAY_COLD_TOKEN_LIMIT) {
           substitute = false
+          decision = "withheld"
           info("withheld substitution: compacted request exceeds gateway cold limit", {
             sessionID,
             estimate,
