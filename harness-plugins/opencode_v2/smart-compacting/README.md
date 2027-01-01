@@ -102,7 +102,8 @@ or the path in `OPENCODE_SMART_COMPACTING_LOG` when set.
 
 The plugin tracks the last request time per session in storage. A request is
 cold when the idle time exceeds `coldAfterHours`, or when the model, the initial
-instructions, or the first message changed since the last request. A session
+instructions, the first message, or the tools schema changed since the last
+request. A session
 with no recorded last request time — the first request after a restart or a
 fork — is treated as cold.
 

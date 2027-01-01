@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { summaryStorageKey, type HeldSummary } from "../src/index.js"
+import { requestStorageKey, summaryStorageKey, type HeldSummary } from "../src/index.js"
 import { callContextHook, contextEvent, setup } from "./helpers.js"
 import { BASE_SYSTEM, makeTurns, prepareSession } from "./fixtures.js"
 
@@ -118,7 +118,7 @@ describe("cold trigger", () => {
     await context.cleanup()
   })
 
-  for (const change of ["model", "instructions", "first-message"] as const) {
+  for (const change of ["model", "instructions", "first-message", "tools"] as const) {
     test(`a warm session over triggerSize is substituted when its ${change} changed`, async () => {
       let now = 1_000_000
       const context = await setup(
@@ -144,6 +144,7 @@ describe("cold trigger", () => {
       if (change === "first-message") {
         changed[0] = { id: "new-first", role: "user", content: [{ type: "text", text: "changed" }] }
       }
+      if (change === "tools") input.tools = { bash: { description: "changed" } }
       const event = contextEvent(input)
       await callContextHook(context, event)
       expect(event.messages.length).toBeLessThan(messages.length)
@@ -151,6 +152,36 @@ describe("cold trigger", () => {
       await context.cleanup()
     })
   }
+
+  test("a warm session with an unchanged tools schema is not substituted", async () => {
+    let now = 1_000_000
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: "TOOLS SUMMARY" }) },
+    )
+    const messages = makeTurns(5, 350)
+    const tools = { bash: { description: "run a shell command" } }
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages, tools }))
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages, tools }))
+    await context.emit("session.step.ended", "s1")
+    now += 60_000
+    const event = contextEvent({ sessionID: "s1", messages: [...messages], tools })
+    await callContextHook(context, event)
+    expect(event.messages).toEqual(messages)
+    expect(event.system.some((p: any) => p.text === "TOOLS SUMMARY")).toBe(false)
+    const state = context.storageMap.get(requestStorageKey("s1")) as { toolsHash?: string }
+    expect(typeof state.toolsHash).toBe("string")
+    expect(state.toolsHash?.length).toBeGreaterThan(0)
+    await context.cleanup()
+  })
 
   test("a warm session with an unchanged prefix is not substituted", async () => {
     let now = 1_000_000

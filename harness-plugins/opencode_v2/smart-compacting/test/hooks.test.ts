@@ -154,6 +154,7 @@ describe("apply and pinned entries", () => {
             model: fingerprint.model,
             instructionsHash: fingerprint.instructionsHash,
             firstMessageKey: fingerprint.firstMessageKey,
+            toolsHash: fingerprint.toolsHash,
           },
         ],
       ])
@@ -481,6 +482,7 @@ describe("fallback and compaction", () => {
               model: fingerprint.model,
               instructionsHash: fingerprint.instructionsHash,
               firstMessageKey: fingerprint.firstMessageKey,
+              toolsHash: fingerprint.toolsHash,
               force: true,
             },
           ],
@@ -542,6 +544,7 @@ describe("fallback and compaction", () => {
               model: fingerprint.model,
               instructionsHash: fingerprint.instructionsHash,
               firstMessageKey: fingerprint.firstMessageKey,
+              toolsHash: fingerprint.toolsHash,
             },
           ],
         ]),

@@ -102,6 +102,7 @@ interface RequestState {
   model?: string
   instructionsHash?: string
   firstMessageKey?: string
+  toolsHash?: string
   force?: boolean
   lastRejectionAt?: number
   failedSummaryKey?: string
@@ -537,6 +538,7 @@ export default Plugin.define({
         model: event.model as ModelRefLike | undefined,
         system: originalSystem,
         messages: originalMessages,
+        tools: event.tools as Record<string, unknown> | undefined,
         pinnedInstructionKeys,
       })
 
@@ -563,7 +565,8 @@ export default Plugin.define({
         now - requestState.lastRequestAt > options.coldAfterHours * HOUR_MS ||
         requestState.model !== fingerprint.model ||
         requestState.instructionsHash !== fingerprint.instructionsHash ||
-        requestState.firstMessageKey !== fingerprint.firstMessageKey
+        requestState.firstMessageKey !== fingerprint.firstMessageKey ||
+        requestState.toolsHash !== fingerprint.toolsHash
 
       const cached: CachedRequest = {
         messages: originalMessages,
@@ -674,6 +677,7 @@ export default Plugin.define({
         model: fingerprint.model,
         instructionsHash: fingerprint.instructionsHash,
         firstMessageKey: fingerprint.firstMessageKey,
+        toolsHash: fingerprint.toolsHash,
         // Clear the force flag only when a substitution was actually applied;
         // a forced request with no valid held summary keeps the flag so a later
         // request can substitute.

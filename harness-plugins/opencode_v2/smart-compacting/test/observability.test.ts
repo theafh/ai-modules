@@ -40,6 +40,7 @@ function warmState(model: any, messages: any[], now: number): Record<string, unk
     model: fingerprint.model,
     instructionsHash: fingerprint.instructionsHash,
     firstMessageKey: fingerprint.firstMessageKey,
+    toolsHash: fingerprint.toolsHash,
   }
 }
 

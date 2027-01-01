@@ -805,6 +805,7 @@ describe("rolling summary", () => {
           model: fingerprint.model,
           instructionsHash: fingerprint.instructionsHash,
           firstMessageKey: fingerprint.firstMessageKey,
+          toolsHash: fingerprint.toolsHash,
         },
       ],
     ])

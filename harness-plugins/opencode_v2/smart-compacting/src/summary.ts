@@ -32,6 +32,7 @@ export interface SummaryFingerprint {
   readonly model: string
   readonly instructionsHash: string
   readonly firstMessageKey: string
+  readonly toolsHash: string
 }
 
 export interface SummaryCheckInput extends SummaryFingerprint {
@@ -78,17 +79,32 @@ export function instructionsHashFromSystem(
   return hashText(texts.join("\n"))
 }
 
+/** Hashes the tools schema map; an absent or empty schema hashes as empty. */
+export function toolsHashFromTools(tools: Record<string, unknown> | undefined): string {
+  if (!tools) return hashText("")
+  if (Object.keys(tools).length === 0) return hashText("")
+  let json: string
+  try {
+    json = JSON.stringify(tools) ?? String(tools)
+  } catch {
+    json = String(tools)
+  }
+  return hashText(json)
+}
+
 /** Builds the freshness fingerprint of one request. */
 export function fingerprintOf(input: {
   model?: ModelRefLike
   system?: ReadonlyArray<unknown>
   messages: ReadonlyArray<unknown>
+  tools?: Record<string, unknown>
   pinnedInstructionKeys?: ReadonlySet<string>
 }): SummaryFingerprint {
   return {
     model: modelKey(input.model),
     instructionsHash: instructionsHashFromSystem(input.system, input.pinnedInstructionKeys),
     firstMessageKey: input.messages.length > 0 ? messageKey(input.messages[0]) : "",
+    toolsHash: toolsHashFromTools(input.tools),
   }
 }
 

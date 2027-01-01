@@ -42,6 +42,7 @@ function seedStorage(input: {
         model: fingerprint.model,
         instructionsHash: fingerprint.instructionsHash,
         firstMessageKey: fingerprint.firstMessageKey,
+        toolsHash: fingerprint.toolsHash,
       },
     ],
   ])
